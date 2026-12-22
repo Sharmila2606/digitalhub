@@ -3,6 +3,7 @@ import type { SettingsState } from "@/types";
 
 const allowedCurrencies = new Set(["USD", "CAD", "EUR", "GBP", "AUD"]);
 const allowedDateFormats = new Set(["MMM d, yyyy", "MM/dd/yyyy", "dd/MM/yyyy", "yyyy-MM-dd"]);
+const settingsColumns = "workspace_name, default_currency, warning_threshold, date_format, dark_theme";
 
 export async function GET() {
   const { supabase, user } = await getAuthenticatedSupabase();
@@ -10,18 +11,48 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from("workspace_settings")
-    .select("workspace_name, default_currency, warning_threshold, date_format, dark_theme")
+    .select(settingsColumns)
     .eq("owner_id", user.id)
     .maybeSingle();
   if (error) return Response.json({ message: "Could not load workspace settings." }, { status: 500 });
-  if (!data) return Response.json(null);
+  let settings = data;
+  if (!settings) {
+    const { data: inserted, error: insertError } = await supabase
+      .from("workspace_settings")
+      .insert({
+        owner_id: user.id,
+        workspace_name: "My Workspace",
+        default_currency: "USD",
+        warning_threshold: 30,
+        date_format: "MMM d, yyyy",
+        dark_theme: false,
+      })
+      .select(settingsColumns)
+      .single();
+
+    if (insertError?.code === "23505") {
+      const { data: existing, error: reloadError } = await supabase
+        .from("workspace_settings")
+        .select(settingsColumns)
+        .eq("owner_id", user.id)
+        .maybeSingle();
+      if (reloadError || !existing) {
+        return Response.json({ message: "Could not initialize workspace settings." }, { status: 500 });
+      }
+      settings = existing;
+    } else if (insertError || !inserted) {
+      return Response.json({ message: "Could not initialize workspace settings." }, { status: 500 });
+    } else {
+      settings = inserted;
+    }
+  }
 
   return Response.json({
-    workspaceName: data.workspace_name,
-    currency: data.default_currency,
-    warningThreshold: String(data.warning_threshold),
-    dateFormat: data.date_format,
-    darkTheme: data.dark_theme,
+    workspaceName: settings.workspace_name,
+    currency: settings.default_currency,
+    warningThreshold: String(settings.warning_threshold),
+    dateFormat: settings.date_format,
+    darkTheme: settings.dark_theme,
   });
 }
 

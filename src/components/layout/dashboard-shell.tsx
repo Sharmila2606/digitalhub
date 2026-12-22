@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { BrandLogo } from "@/components/brand-logo";
 import {
   Bell,
   ChevronDown,
@@ -119,16 +120,14 @@ function SidebarContent({
       <Link
         href="/dashboard"
         onClick={onNavigate}
-        className={`flex h-[68px] items-center gap-3 px-5 ${collapsed ? "justify-center px-2" : ""}`}
+        className={`px-5 ${collapsed ? "justify-center px-2" : ""}`}
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-500 text-white shadow-sm">
-          <Command className="size-5" />
-        </span>
-        {!collapsed && (
-          <span className="text-[15px] font-semibold tracking-tight text-white">
-            Digital<span className="text-blue-300">Hub</span>
-          </span>
-        )}
+        <BrandLogo
+          inverse
+          compact
+          showName={!collapsed}
+          className={`h-[68px] ${collapsed ? "justify-center" : ""}`}
+        />
       </Link>
       <Separator className="bg-slate-700/70" />
       <nav className="flex-1 space-y-7 overflow-y-auto px-3 py-6">

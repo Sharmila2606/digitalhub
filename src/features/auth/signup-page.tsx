@@ -50,16 +50,13 @@ export default function SignupPage() {
   };
   return (
     <div>
-      <p className="mb-2 text-xs font-medium uppercase tracking-[0.12em] text-blue-700">
-        Get organized
-      </p>
-      <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
+      <h2 className="text-center text-2xl font-semibold tracking-tight text-slate-900">
         Create your workspace
       </h2>
-      <p className="mt-2 text-sm text-slate-500">
+      <p className="mt-1.5 text-center text-sm text-slate-500">
         Create an account for your private workspace.
       </p>
-      <form onSubmit={signUp} className="mt-7 space-y-4">
+      <form onSubmit={signUp} className="mt-7 space-y-5">
         <div className="space-y-1.5">
           <Label htmlFor="signup-name">Your name</Label>
           <Input
@@ -70,6 +67,7 @@ export default function SignupPage() {
               setError("");
             }}
             placeholder="Maya Chen"
+            className="h-11 rounded-lg border-slate-200 focus:border-blue-600 focus:ring-blue-600/15"
           />
         </div>
         <div className="space-y-1.5">
@@ -83,7 +81,8 @@ export default function SignupPage() {
               setEmail(event.target.value);
               setError("");
             }}
-            placeholder="you@company.com"
+            placeholder="name@company.com"
+            className="h-11 rounded-lg border-slate-200 focus:border-blue-600 focus:ring-blue-600/15"
           />
         </div>
         <div className="space-y-1.5">
@@ -99,22 +98,28 @@ export default function SignupPage() {
               setError("");
             }}
             placeholder="At least 8 characters"
+            className="h-11 rounded-lg border-slate-200 focus:border-blue-600 focus:ring-blue-600/15"
           />
         </div>
-        {error && <p className="text-xs text-red-600">{error}</p>}
-        <Button className="w-full" type="submit" disabled={loading}>
+        {error && (
+          <p role="alert" className="text-xs text-red-600">
+            {error}
+          </p>
+        )}
+        <Button
+          className="h-11 w-full rounded-lg bg-blue-600 font-medium text-white shadow-sm transition-all hover:bg-blue-700"
+          type="submit"
+          disabled={loading}
+        >
           {loading ? "Creating account..." : "Create account"}{" "}
           <ArrowRight className="size-4" />
         </Button>
-        <p className="rounded-md border border-blue-100 bg-blue-50/70 px-3 py-2.5 text-xs leading-relaxed text-blue-800">
-          Your account is managed securely by Supabase Auth.
-        </p>
       </form>
-      <p className="mt-7 text-center text-sm text-slate-500">
-        Already exploring?{" "}
+      <p className="mt-6 text-center text-sm text-slate-500">
+        Already have an account?{" "}
         <Link
           href="/login"
-          className="font-medium text-blue-700 hover:text-blue-800"
+          className="font-medium text-blue-600 hover:text-blue-700"
         >
           Sign in
         </Link>
