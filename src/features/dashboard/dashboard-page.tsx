@@ -1,0 +1,250 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Check,
+  CreditCard,
+  Globe2,
+  Mail,
+  Server,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { QuickCreateDialog } from "@/features/resources";
+import { useWorkspace } from "@/components/workspace-provider";
+import { Badge, Skeleton } from "@/components/ui/primitives";
+import { formatMoney, daysUntil } from "@/lib/utils";
+import { useToday } from "@/lib/use-today";
+import {
+  DashboardMetrics,
+  type DashboardMetric,
+} from "@/features/dashboard/components/dashboard-metrics";
+import {
+  UpcomingRenewals,
+  type RenewalRow,
+} from "@/features/dashboard/components/upcoming-renewals";
+import {
+  SpendingChart,
+  type SpendingDatum,
+} from "@/features/dashboard/components/spending-chart";
+import { ProviderSummary } from "@/features/dashboard/components/provider-summary";
+import {
+  QuickActions,
+  type QuickAction,
+} from "@/features/dashboard/components/quick-actions";
+import type { EntityKind } from "@/types";
+
+const quickActions: QuickAction[] = [
+  { label: "Provider account", kind: "account" },
+  { label: "Domain", kind: "domain" },
+  { label: "Hosting service", kind: "hosting" },
+  { label: "Subscription", kind: "subscription" },
+];
+
+export default function DashboardPage() {
+  const { data, settings, loading, loadErrors } = useWorkspace();
+  const today = useToday();
+  const renewalThreshold = Number(settings.warningThreshold) || 30;
+  const [dialogKind, setDialogKind] = useState<EntityKind | null>(null);
+
+  const subscriptionMonthly = data.subscription
+    .filter((item) => item.status === "Active" && item.currency === "USD")
+    .reduce(
+      (sum, item) =>
+        sum + Number(item.amount) / (item.billingCycle === "Annual" ? 12 : 1),
+      0,
+    );
+  const hostingMonthly = data.hosting
+    .filter((item) => item.status === "Active" && item.currency === "USD")
+    .reduce(
+      (sum, item) =>
+        sum +
+        Number(item.cost) /
+          (item.billingCycle === "Annual"
+            ? 12
+            : item.billingCycle === "Quarterly"
+              ? 3
+              : 1),
+      0,
+    );
+  const apiMonthly = data.api.reduce(
+    (sum, item) => sum + Number(item.cost ?? 0),
+    0,
+  );
+  const domainMonthly = data.domain
+    .filter((item) => item.currency === "USD")
+    .reduce((sum, item) => sum + Number(item.cost) / 12, 0);
+  const monthlySpend =
+    subscriptionMonthly + hostingMonthly + apiMonthly + domainMonthly;
+  const chartData: SpendingDatum[] = [
+    { category: "Domains", amount: Math.round(domainMonthly * 100) / 100 },
+    { category: "Hosting", amount: Math.round(hostingMonthly * 100) / 100 },
+    {
+      category: "Subscriptions",
+      amount: Math.round(subscriptionMonthly * 100) / 100,
+    },
+    { category: "API usage", amount: Math.round(apiMonthly * 100) / 100 },
+  ];
+  const upcoming = useMemo<RenewalRow[]>(
+    () =>
+      [...data.domain, ...data.hosting, ...data.subscription]
+        .filter((item) => item.renewalDate)
+        .map((item) => ({
+          id: item.id,
+          kind: item.kind,
+          name: String(item.name),
+          category:
+            item.kind === "domain"
+              ? "Domain"
+              : item.kind === "hosting"
+                ? "Hosting"
+                : "Subscription",
+          providerName: String(item.provider ?? item.registrar),
+          renewalDate: String(item.renewalDate),
+          days: daysUntil(String(item.renewalDate), today),
+        }))
+        .filter((item) => item.days <= 90)
+        .sort((a, b) => a.days - b.days)
+        .slice(0, 6),
+    [data, today],
+  );
+  const providerCounts = ["GoDaddy", "Hostinger", "Zoho Mail", "OpenAI"].map(
+    (provider) => ({
+      provider,
+      count: Object.values(data)
+        .flat()
+        .filter(
+          (item) => item.provider === provider || item.registrar === provider,
+        ).length,
+    }),
+  );
+  const metrics: DashboardMetric[] = [
+    {
+      label: "Provider accounts",
+      value: data.account.length,
+      note: "Manual tracking records",
+      icon: Users,
+      tone: "blue",
+    },
+    {
+      label: "Total domains",
+      value: data.domain.length,
+      note: "Across all registrars",
+      icon: Globe2,
+      tone: "cyan",
+    },
+    {
+      label: "Active hosting",
+      value: data.hosting.filter((item) => item.status === "Active").length,
+      note: "Plans currently active",
+      icon: Server,
+      tone: "violet",
+    },
+    {
+      label: "Email accounts",
+      value: data.email.length,
+      note: "Metadata records",
+      icon: Mail,
+      tone: "green",
+    },
+    {
+      label: "Subscriptions",
+      value: data.subscription.filter((item) => item.status === "Active")
+        .length,
+      note: "Active paid services",
+      icon: CreditCard,
+      tone: "amber",
+    },
+    {
+      label: "Monthly spending",
+      value: formatMoney(monthlySpend),
+      note: "USD estimate · API costs are sample values",
+      icon: Wallet,
+      tone: "slate",
+    },
+  ];
+
+  return (
+    <div className="space-y-7">
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2">
+            <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">
+              Workspace Overview
+            </h1>
+            <Badge tone="blue">Private workspace</Badge>
+          </div>
+          <p className="max-w-2xl text-sm text-slate-500">
+            Manage your digital services, accounts, subscriptions and renewals
+            in one place.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 text-xs text-slate-400">
+          <span className="size-1.5 rounded-full bg-emerald-500" />
+          Updated just now
+        </div>
+      </header>
+      {loading ? (
+        <section
+          className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6"
+          aria-label="Loading workspace data"
+        >
+          {Array.from({ length: 6 }, (_, index) => (
+            <Skeleton key={index} className="h-[138px] rounded-lg" />
+          ))}
+        </section>
+      ) : (
+        <>
+          {Object.keys(loadErrors).length > 0 && (
+            <div
+              role="alert"
+              className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+            >
+              Some workspace data could not be loaded. Check the Supabase
+              migration and retry from the affected management page.
+            </div>
+          )}
+          <DashboardMetrics metrics={metrics} />
+          <section className="grid min-w-0 gap-5 xl:grid-cols-[1.55fr_1fr]">
+            <UpcomingRenewals
+              items={upcoming}
+              threshold={renewalThreshold}
+              dateFormat={settings.dateFormat}
+            />
+            <SpendingChart data={chartData} />
+          </section>
+          <section className="grid min-w-0 gap-5 xl:grid-cols-[1.25fr_1fr]">
+            <ProviderSummary providers={providerCounts} />
+            <QuickActions actions={quickActions} onSelect={setDialogKind} />
+          </section>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-4 py-3">
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 items-center justify-center rounded-full bg-emerald-50">
+                <Check className="size-3.5 text-emerald-700" />
+              </span>
+              <p className="text-xs text-slate-600">
+                Your workspace is ready. Records are saved to your account.
+              </p>
+            </div>
+            <Link
+              href="/dashboard/settings"
+              className="flex items-center gap-1 text-xs font-medium text-blue-700"
+            >
+              Workspace settings <ArrowRight className="size-3.5" />
+            </Link>
+          </div>
+        </>
+      )}
+      {quickActions.map(({ kind }) => (
+        <QuickCreateDialog
+          key={kind}
+          kind={kind}
+          open={dialogKind === kind}
+          onOpenChange={(open) => !open && setDialogKind(null)}
+        />
+      ))}
+    </div>
+  );
+}

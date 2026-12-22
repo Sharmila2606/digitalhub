@@ -1,0 +1,1 @@
+export { ResourceManager, QuickCreateDialog } from "./resource-manager";

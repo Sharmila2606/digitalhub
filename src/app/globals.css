@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@import "react-day-picker/style.css";
+
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), "Geist", sans-serif;
+}
+
+* { box-sizing: border-box; }
+::selection { background: #dbeafe; color: #1e3a8a; }
+
+.theme-dark { background-color: #0b1220; color: #e2e8f0; }
+.theme-dark .bg-slate-50 { background-color: #0b1220; }
+.theme-dark .bg-white,
+.theme-dark .bg-white\/95 { background-color: #111827; }
+.theme-dark .bg-slate-100 { background-color: #1e293b; }
+.theme-dark .text-slate-900,
+.theme-dark .text-slate-800 { color: #f1f5f9; }
+.theme-dark .text-slate-700,
+.theme-dark .text-slate-600 { color: #cbd5e1; }
+.theme-dark .text-slate-500,
+.theme-dark .text-slate-400 { color: #94a3b8; }
+.theme-dark .border-slate-200,
+.theme-dark .border-slate-100 { border-color: #334155; }
+.theme-dark input,
+.theme-dark textarea { background-color: #0f172a; border-color: #334155; color: #e2e8f0; }
+
+.digitalhub-calendar { --rdp-accent-color: #2563eb; --rdp-accent-background-color: #eff6ff; margin: 0; }
+.digitalhub-calendar .rdp-day_button { border-radius: 6px; }
+.digitalhub-calendar .rdp-day_button:hover { background: #eff6ff; }

@@ -1,0 +1,116 @@
+import type { Entity, EntityKind } from "@/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export const resourceTables: Record<EntityKind, string> = {
+  account: "provider_accounts",
+  domain: "domains",
+  hosting: "hosting_services",
+  email: "email_accounts",
+  subscription: "subscriptions",
+  api: "api_configurations",
+};
+
+export const resourceSlugs: Record<EntityKind, string> = {
+  account: "provider-accounts",
+  domain: "domains",
+  hosting: "hosting-services",
+  email: "email-accounts",
+  subscription: "subscriptions",
+  api: "api-configurations",
+};
+
+const columns: Record<EntityKind, Record<string, string>> = {
+  account: {
+    provider: "provider", name: "name", email: "email", category: "category", notes: "notes", connection: "connection_type",
+  },
+  domain: {
+    name: "name", registrar: "registrar", accountId: "account_id", registeredOn: "registered_on", renewalDate: "expiry_date", autoRenew: "auto_renew", cost: "annual_cost", currency: "currency", notes: "notes",
+  },
+  hosting: {
+    name: "name", provider: "provider", accountId: "account_id", type: "hosting_type", domainId: "domain_id", billingCycle: "billing_cycle", cost: "cost", currency: "currency", renewalDate: "renewal_date", status: "status", notes: "notes",
+  },
+  email: {
+    address: "address", provider: "provider", accountId: "account_id", domainId: "domain_id", assignedUser: "assigned_user", status: "status", notes: "notes",
+  },
+  subscription: {
+    name: "name", provider: "provider", plan: "plan", accountId: "account_id", billingCycle: "billing_cycle", amount: "amount", currency: "currency", renewalDate: "renewal_date", billingEmail: "billing_email", status: "status",
+  },
+  api: {
+    provider: "provider", project: "project", identifier: "identifier", usage: "usage", cost: "cost", budget: "budget", activity: "activity", status: "status",
+  },
+};
+
+const requiredFields: Record<EntityKind, string[]> = {
+  account: ["provider", "name", "email"],
+  domain: ["name", "registrar", "accountId", "registeredOn", "renewalDate", "cost"],
+  hosting: ["name", "provider", "type", "cost"],
+  email: ["address", "provider", "assignedUser"],
+  subscription: ["name", "provider", "plan", "amount", "renewalDate"],
+  api: ["provider", "project", "cost", "budget"],
+};
+
+export function validateResource(kind: EntityKind, values: Record<string, unknown>) {
+  for (const key of requiredFields[kind]) {
+    if (values[key] === undefined || values[key] === null || String(values[key]).trim() === "") {
+      return `${key} is required.`;
+    }
+  }
+  if (kind === "domain" && !/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(String(values.name))) {
+    return "Enter a valid domain name.";
+  }
+  if ((kind === "account" || kind === "email") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values[kind === "account" ? "email" : "address"]))) {
+    return "Enter a valid email address.";
+  }
+  for (const key of ["cost", "amount", "budget"]) {
+    if (values[key] !== undefined && (!Number.isFinite(Number(values[key])) || Number(values[key]) < 0)) {
+      return `${key} must be a non-negative number.`;
+    }
+  }
+  if (kind === "domain" && String(values.renewalDate) < String(values.registeredOn)) {
+    return "Expiry date must be on or after registration date.";
+  }
+  return null;
+}
+
+export async function validateResourceReferences(
+  supabase: SupabaseClient,
+  ownerId: string,
+  kind: EntityKind,
+  values: Record<string, unknown>,
+) {
+  const references = [
+    ...(values.accountId ? [{ field: "accountId", table: "provider_accounts", label: "provider account" }] : []),
+    ...(values.domainId ? [{ field: "domainId", table: "domains", label: "domain" }] : []),
+  ];
+
+  for (const reference of references) {
+    const { data, error } = await supabase
+      .from(reference.table)
+      .select("id")
+      .eq("id", String(values[reference.field]))
+      .eq("owner_id", ownerId)
+      .maybeSingle();
+    if (error || !data) return `Selected ${reference.label} was not found in your workspace.`;
+  }
+
+  if (kind === "domain" && !values.accountId) return "Select a provider account from your workspace.";
+  return null;
+}
+
+export function toDatabaseRow(kind: EntityKind, values: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(columns[kind])
+      .filter(([key]) => values[key] !== undefined)
+      .map(([key, column]) => [column, values[key] === "" ? null : values[key]]),
+  );
+}
+
+export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>): Entity {
+  const mapped = Object.fromEntries(
+    Object.entries(columns[kind]).map(([key, column]) => {
+      const value = row[column];
+      return [key, typeof value === "number" ? String(value) : value ?? (key === "autoRenew" ? false : "")];
+    }),
+  );
+  return { id: String(row.id), kind, ...mapped } as Entity;
+}
