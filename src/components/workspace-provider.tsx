@@ -97,6 +97,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setLoadErrors(nextErrors);
       setSettingsError(savedSettingsResult.error);
       if (user) {
+        const savedSettings = savedSettingsResult.settings;
+        if (savedSettings) {
+          const isDark = savedSettings.darkTheme === true;
+          document.documentElement.classList.toggle("dark", isDark);
+          window.localStorage.setItem("digitalhub-theme", isDark ? "dark" : "light");
+        }
         const displayName =
           user.user_metadata?.display_name || user.email?.split("@")[0];
         setSettings((current) => ({
@@ -129,6 +135,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       },
       saveSettings: async (nextSettings) => {
         const saved = await settingsRequests.save(nextSettings);
+        const isDark = saved.darkTheme === true;
+        document.documentElement.classList.toggle("dark", isDark);
+        window.localStorage.setItem("digitalhub-theme", isDark ? "dark" : "light");
         setSettings((current) => ({
           ...current,
           ...saved,

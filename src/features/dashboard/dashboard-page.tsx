@@ -2,19 +2,30 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   ArrowRight,
   Check,
   CreditCard,
   Globe2,
   Mail,
+  Plus,
+  RefreshCw,
   Server,
   Users,
   Wallet,
 } from "lucide-react";
 import { QuickCreateDialog } from "@/features/resources";
 import { useWorkspace } from "@/components/workspace-provider";
-import { Badge, Skeleton } from "@/components/ui/primitives";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Skeleton,
+} from "@/components/ui/primitives";
 import { formatMoney, daysUntil } from "@/lib/utils";
 import { useToday } from "@/lib/use-today";
 import {
@@ -34,6 +45,8 @@ import {
   QuickActions,
   type QuickAction,
 } from "@/features/dashboard/components/quick-actions";
+import { accountsRequests } from "@/features/accounts/api/accounts-requests";
+import { apiRequests } from "@/features/api-management/api/api-requests";
 import type { EntityKind } from "@/types";
 
 const quickActions: QuickAction[] = [
@@ -44,10 +57,72 @@ const quickActions: QuickAction[] = [
 ];
 
 export default function DashboardPage() {
-  const { data, settings, loading, loadErrors } = useWorkspace();
+  const router = useRouter();
+  const { data, settings, loading, loadErrors, reload } = useWorkspace();
   const today = useToday();
   const renewalThreshold = Number(settings.warningThreshold) || 30;
   const [dialogKind, setDialogKind] = useState<EntityKind | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const syncAll = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    let synced = 0;
+    let failed = 0;
+
+    for (const account of data.account) {
+      if (
+        account.connection !== "API" ||
+        account.hasCredentials !== true ||
+        !["cloudflare", "godaddy"].includes(
+          String(account.provider).toLowerCase(),
+        )
+      ) continue;
+      try {
+        await accountsRequests.sync(String(account.id));
+        synced += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    for (const configuration of data.api) {
+      if (
+        configuration.hasCredentials !== true ||
+        !["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(
+          String(configuration.provider).toLowerCase(),
+        )
+      ) continue;
+      try {
+        await apiRequests.sync(String(configuration.id));
+        synced += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+
+    reload();
+    setSyncing(false);
+    if (failed > 0) {
+      toast.error(`Synced ${synced} integration(s); ${failed} failed`, {
+        description: "Check provider API keys and permissions.",
+      });
+    } else {
+      toast.success(`Synced ${synced} integration(s)`);
+    }
+  };
+
+  const openCreate = (kind: EntityKind) => {
+    const href: Record<EntityKind, string> = {
+      account: "/dashboard/accounts?action=create",
+      domain: "/dashboard/domains?action=create",
+      hosting: "/dashboard/hosting?action=create",
+      email: "/dashboard/emails?action=create",
+      subscription: "/dashboard/subscriptions?action=create",
+      api: "/dashboard/api-management?action=create",
+    };
+    router.push(href[kind]);
+  };
 
   const subscriptionMonthly = data.subscription
     .filter((item) => item.status === "Active" && item.currency === "USD")
@@ -124,7 +199,7 @@ export default function DashboardPage() {
     {
       label: "Provider accounts",
       value: data.account.length,
-      note: "Manual tracking records",
+      note: "Connected & manual",
       icon: Users,
       tone: "blue",
     },
@@ -138,14 +213,14 @@ export default function DashboardPage() {
     {
       label: "Active hosting",
       value: data.hosting.filter((item) => item.status === "Active").length,
-      note: "Plans currently active",
+      note: "Active hosting plans",
       icon: Server,
       tone: "violet",
     },
     {
       label: "Email accounts",
       value: data.email.length,
-      note: "Metadata records",
+      note: "Active mailboxes",
       icon: Mail,
       tone: "green",
     },
@@ -153,14 +228,14 @@ export default function DashboardPage() {
       label: "Subscriptions",
       value: data.subscription.filter((item) => item.status === "Active")
         .length,
-      note: "Active paid services",
+      note: "Active plans",
       icon: CreditCard,
       tone: "amber",
     },
     {
       label: "Monthly spending",
       value: formatMoney(monthlySpend),
-      note: "USD estimate · API costs are sample values",
+      note: "Estimated monthly spend",
       icon: Wallet,
       tone: "slate",
     },
@@ -170,20 +245,40 @@ export default function DashboardPage() {
     <div className="space-y-7">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <div className="mb-1.5 flex items-center gap-2">
-            <h1 className="text-[26px] font-semibold tracking-tight text-slate-900">
-              Workspace Overview
-            </h1>
-            <Badge tone="blue">Private workspace</Badge>
-          </div>
-          <p className="max-w-2xl text-sm text-slate-500">
-            Manage your digital services, accounts, subscriptions and renewals
-            in one place.
-          </p>
+          <h1 className="text-[26px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+            Workspace Overview
+          </h1>
         </div>
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span className="size-1.5 rounded-full bg-emerald-500" />
-          Updated just now
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="mr-1 flex items-center gap-2 text-xs text-slate-400">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            Updated just now
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void syncAll()}
+            disabled={syncing}
+          >
+            <RefreshCw className={`size-4 ${syncing ? "animate-spin" : ""}`} />
+            Sync all
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-700">
+                <Plus className="size-4" />
+                Add asset
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onSelect={() => openCreate("account")}>Add Provider Account</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("domain")}>Add Domain</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("hosting")}>Add Hosting</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("email")}>Add Email Account</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("subscription")}>Add Subscription</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("api")}>Add API Config</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
       {loading ? (
@@ -219,7 +314,7 @@ export default function DashboardPage() {
             <ProviderSummary providers={providerCounts} />
             <QuickActions actions={quickActions} onSelect={setDialogKind} />
           </section>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center gap-2">
               <span className="flex size-7 items-center justify-center rounded-full bg-emerald-50">
                 <Check className="size-3.5 text-emerald-700" />

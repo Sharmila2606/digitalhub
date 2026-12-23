@@ -1,5 +1,12 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { ResourceManager } from "@/features/resources";
 
 export default function HostingPage() {
-  return <ResourceManager kind="hosting" />;
+  const [initialCreate, setInitialCreate] = useState(false);
+  useEffect(() => {
+    setInitialCreate(new URLSearchParams(window.location.search).get("action") === "create");
+  }, []);
+  return <ResourceManager kind="hosting" initialCreate={initialCreate} />;
 }

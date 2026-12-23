@@ -37,7 +37,7 @@ export function ProviderSummary({ providers }: { providers: ProviderCount[] }) {
               </span>
               <span className="text-xs text-slate-400">{count}</span>
             </div>
-            <p className="mt-3 truncate text-xs font-medium text-slate-800">
+            <p className="mt-3 truncate text-xs font-medium text-slate-800 dark:text-slate-50">
               {provider}
             </p>
             <p className="mt-0.5 text-[10px] text-slate-400">

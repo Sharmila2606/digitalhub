@@ -1,4 +1,5 @@
 import type { EntityKind, WorkspaceData } from "@/types";
+import { apiConfigurationStatuses } from "@/lib/resource-db";
 
 export type Field = { key: string; label: string; type?: "text" | "email" | "date" | "number" | "select" | "textarea" | "switch" | "password"; required?: boolean; options?: string[]; dynamic?: "accounts" | "domains"; placeholder?: string };
 
@@ -79,9 +80,10 @@ export function getFields(kind: EntityKind, data: WorkspaceData): Field[] {
     api: [
       { key: "provider", label: "API provider", type: "select", required: true, options: ["OpenAI", "Anthropic", "Gemini", "OpenRouter"] },
       { key: "project", label: "Project", required: true },
-      { key: "cost", label: "Monthly spend (demo data)", type: "number", required: true },
+      { key: "apiKey", label: "API Key (Optional — for live usage sync)", type: "password", placeholder: "Encrypted provider API key" },
+      { key: "cost", label: "Monthly spend", type: "number", required: true },
       { key: "budget", label: "Monthly budget", type: "number", required: true },
-      { key: "status", label: "Status", type: "select", options: ["Healthy", "Budget alert", "Paused"] },
+      { key: "status", label: "Status", type: "select", options: Object.values(apiConfigurationStatuses) },
     ],
   };
   return fields[kind].map((field) => field.dynamic === "accounts" ? { ...field, options: accountOptions.length ? accountOptions : ["No accounts available"] } : field.dynamic === "domains" ? { ...field, options: domainOptions.length ? domainOptions : ["No domains available"] } : field);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   ArrowDownUp,
@@ -9,6 +9,9 @@ import {
   CircleAlert,
   ExternalLink,
   Eye,
+  Globe2,
+  KeyRound,
+  Mail,
   LayoutGrid,
   List,
   MoreHorizontal,
@@ -16,6 +19,8 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Server,
+  CreditCard,
   Trash2,
 } from "lucide-react";
 import {
@@ -78,6 +83,7 @@ import {
 } from "@/components/ui/primitives";
 import { formatDate, formatMoney, daysUntil } from "@/lib/utils";
 import { accountsRequests } from "@/features/accounts/api/accounts-requests";
+import { apiRequests } from "@/features/api-management/api/api-requests";
 import { useToday } from "@/lib/use-today";
 import {
   getFields,
@@ -104,9 +110,9 @@ function domainName(id: string | boolean | undefined, domains: Entity[]) {
 function statusTone(value: string) {
   if (["Active", "Healthy", "Manual"].includes(value))
     return "success" as const;
-  if (["Budget alert", "Expiring", "Upcoming", "Paused"].includes(value))
+  if (["Budget alert", "Expiring", "Upcoming", "Paused", "Warning"].includes(value))
     return "warning" as const;
-  if (["Expired", "Inactive", "Critical"].includes(value))
+  if (["Expired", "Over Budget", "Alert", "Inactive", "Critical"].includes(value))
     return "danger" as const;
   return "neutral" as const;
 }
@@ -121,6 +127,14 @@ function canSyncAccount(account: Entity) {
     account.connection === "API" &&
     account.hasCredentials === true &&
     ["cloudflare", "godaddy"].includes(String(account.provider).toLowerCase())
+  );
+}
+function canSyncApi(configuration: Entity) {
+  return (
+    configuration.hasCredentials === true &&
+    ["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(
+      String(configuration.provider).toLowerCase(),
+    )
   );
 }
 function ProviderMark({ name }: { name: string }) {
@@ -434,9 +448,9 @@ function initialValues(
                     : field.key === "registeredOn" || field.key === "activity"
                       ? today
                       : field.key === "usage"
-                        ? "0%"
+                        ? "Manual tracking"
                         : field.key === "identifier"
-                          ? "demo-••••-new"
+                          ? "Manual configuration"
                           : "";
       return [field.key, edit?.[field.key] ?? defaultValue];
     }),
@@ -481,6 +495,9 @@ function EntityForm({
   const providerName = String(values.provider ?? "").toLowerCase();
   const apiConnection = kind === "account" && values.connection === "API";
   const visibleFields = fields.filter((field) => {
+    if (kind === "api" && field.key === "apiKey") {
+      return ["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(providerName);
+    }
     if (field.key === "apiToken")
       return apiConnection && providerName === "cloudflare";
     if (field.key === "apiKey" || field.key === "apiSecret") {
@@ -490,8 +507,10 @@ function EntityForm({
   });
   const hasSavedMatchingCredentials = Boolean(
     entity?.hasCredentials &&
-    entity.connection === "API" &&
-    String(entity.provider).toLowerCase() === providerName,
+    (kind === "api"
+      ? String(entity.provider).toLowerCase() === providerName
+      : entity.connection === "API" &&
+        String(entity.provider).toLowerCase() === providerName)
   );
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -538,13 +557,12 @@ function EntityForm({
     }
     const normalized = { ...values };
     if (kind === "api") {
-      const suffix =
-        String(values.project ?? "demo")
-          .replace(/[^a-z0-9]/gi, "")
-          .slice(0, 4)
-          .toLowerCase() || "demo";
-      normalized.identifier = entity?.identifier ?? `demo-••••-${suffix}`;
-      normalized.usage = entity?.usage ?? "0%";
+      const apiKey = String(values.apiKey ?? "").trim();
+      normalized.identifier =
+        entity?.identifier ??
+        (apiKey ? `••••${apiKey.slice(-4)}` : "Manual configuration");
+      normalized.usage =
+        entity?.usage ?? (apiKey ? "Live API Sync" : "Manual tracking");
       normalized.activity = new Date().toISOString().slice(0, 10);
     }
     setSaving(true);
@@ -623,7 +641,7 @@ function EntityForm({
                       }))
                     }
                     rows={3}
-                    className="flex w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    className="flex w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
                     placeholder={field.placeholder}
                   />
                 ) : field.type === "date" ? (
@@ -702,6 +720,13 @@ function EntityForm({
                     }
                   />
                 )}
+                {kind === "api" && field.key === "apiKey" && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {providerName === "openai" || providerName === "chatgpt" || providerName === "anthropic" || providerName === "claude"
+                      ? "OpenAI and Anthropic require an Admin API key for live usage sync."
+                      : "OpenRouter usage sync reads the current key usage and limit. Gemini can be tracked manually."}
+                  </p>
+                )}
                 {errors[field.key] && (
                   <p className="mt-1 text-xs text-red-600">
                     {errors[field.key]}
@@ -717,7 +742,9 @@ function EntityForm({
         <p className="text-[11px] text-slate-400">
           {kind === "account"
             ? "API credentials are encrypted on the server and never returned to the browser."
-            : "Tracking record only. No provider credentials are stored."}
+            : kind === "api"
+              ? "API keys are encrypted on the server. Leave the field blank to keep an existing key; Gemini can be tracked manually."
+              : "Tracking record only. No provider credentials are stored."}
         </p>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
@@ -779,7 +806,13 @@ export function QuickCreateDialog({
   );
 }
 
-export function ResourceManager({ kind }: { kind: EntityKind }) {
+export function ResourceManager({
+  kind,
+  initialCreate = false,
+}: {
+  kind: EntityKind;
+  initialCreate?: boolean;
+}) {
   const {
     data,
     settings,
@@ -799,7 +832,10 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
   const [domainFilter, setDomainFilter] = useState("all");
   const [sortExpiry, setSortExpiry] = useState(false);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(initialCreate);
+  useEffect(() => {
+    if (initialCreate) setFormOpen(true);
+  }, [initialCreate]);
   const [editing, setEditing] = useState<Entity | undefined>();
   const [selected, setSelected] = useState<Entity | undefined>();
   const [deleting, setDeleting] = useState<Entity | undefined>();
@@ -807,6 +843,10 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
     () => new Set(),
   );
   const [syncingAllAccounts, setSyncingAllAccounts] = useState(false);
+  const [syncingApiIds, setSyncingApiIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [syncingAllApis, setSyncingAllApis] = useState(false);
   const columns = useMemo(
     () => getColumns(kind, data, today, settings.dateFormat, renewalThreshold),
     [kind, data, today, settings.dateFormat, renewalThreshold],
@@ -819,6 +859,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
     ),
   ];
   const syncableAccounts = data.account.filter(canSyncAccount);
+  const syncableApis = data.api.filter(canSyncApi);
   const syncAccount = async (account: Entity, reloadAfterSync = true) => {
     const accountId = String(account.id);
     setSyncingAccountIds((current) => new Set(current).add(accountId));
@@ -849,6 +890,47 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
     }
     reload();
     setSyncingAllAccounts(false);
+  };
+  const syncApi = async (configuration: Entity) => {
+    const configurationId = String(configuration.id);
+    setSyncingApiIds((current) => new Set(current).add(configurationId));
+    try {
+      await apiRequests.sync(configurationId);
+      toast.success(`Synced usage for ${String(configuration.provider)}`);
+    } catch (reason) {
+      toast.error(`Could not sync ${String(configuration.provider)} usage`, {
+        description: reason instanceof Error ? reason.message : "Please try again.",
+      });
+    } finally {
+      setSyncingApiIds((current) => {
+        const next = new Set(current);
+        next.delete(configurationId);
+        return next;
+      });
+    }
+  };
+  const syncAllApis = async () => {
+    if (syncingAllApis) return;
+    setSyncingAllApis(true);
+    let synced = 0;
+    let failed = 0;
+    for (const configuration of syncableApis) {
+      try {
+        await apiRequests.sync(String(configuration.id));
+        synced += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    reload();
+    setSyncingAllApis(false);
+    if (failed > 0) {
+      toast.error(`Synced ${synced} API configuration(s); ${failed} failed`, {
+        description: "Check provider API keys and permissions.",
+      });
+    } else {
+      toast.success(`Synced ${synced} API configuration(s)`);
+    }
   };
   const filtered = records
     .filter((record) => {
@@ -1000,7 +1082,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
               {
                 label: "Email accounts",
                 value: records.length,
-                detail: "Metadata records",
+                detail: "Total mailboxes",
                 tone: "blue",
               },
               {
@@ -1044,7 +1126,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                       )
                       .reduce((sum, item) => sum + monthlyCost(item), 0),
                   ),
-                  detail: "USD only; currencies stay separate",
+                  detail: "Estimated recurring spend",
                   tone: "green",
                 },
                 {
@@ -1077,7 +1159,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                   {
                     label: "Configurations",
                     value: records.length,
-                    detail: "Demo identifiers only",
+                    detail: "Active API keys",
                     tone: "green",
                   },
                   {
@@ -1089,7 +1171,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                         )
                         .reduce((sum, item) => sum + Number(item.cost ?? 0), 0),
                     ),
-                    detail: "Sample usage data",
+                    detail: "Current month spend",
                     tone: "amber",
                   },
                   {
@@ -1105,7 +1187,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                   {
                     label: "Provider accounts",
                     value: records.length,
-                    detail: "Manual tracking records",
+                    detail: "Connected & manual",
                     tone: "blue",
                   },
                   {
@@ -1138,14 +1220,25 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <div className="mb-2 flex items-center gap-2">
-            <h1 className="text-[25px] font-semibold tracking-tight text-slate-900">
+            <h1 className="text-[25px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
               {meta.title}
             </h1>
-            {kind === "api" && <Badge tone="blue">Demo usage</Badge>}
           </div>
           <p className="max-w-2xl text-sm text-slate-500">{meta.description}</p>
         </div>
         <div className="flex items-center gap-2">
+          {kind === "api" && syncableApis.length > 0 && (
+            <Button
+              variant="outline"
+              onClick={syncAllApis}
+              disabled={syncingAllApis}
+            >
+              <RefreshCw
+                className={`size-4 ${syncingAllApis ? "animate-spin" : ""}`}
+              />
+              Sync All Usage
+            </Button>
+          )}
           {kind === "domain" && syncableAccounts.length > 0 && (
             <Button
               variant="outline"
@@ -1160,7 +1253,17 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
           )}
           <Button onClick={openCreate}>
             <Plus className="size-4" />
-            Add {meta.singular}
+            {kind === "account"
+              ? "+ Add Account"
+              : kind === "domain"
+                ? "+ Add Domain"
+                : kind === "hosting"
+                  ? "+ Add Hosting"
+                  : kind === "email"
+                    ? "+ Add Email Account"
+                    : kind === "subscription"
+                      ? "+ Add Subscription"
+                      : "+ Add Configuration"}
           </Button>
         </div>
       </div>
@@ -1192,7 +1295,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                   <p className="text-xs font-medium text-slate-500">
                     {item.label}
                   </p>
-                  <p className="mt-2 text-[22px] font-semibold tracking-tight text-slate-900">
+                  <p className="mt-2 text-[22px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
                     {item.value}
                   </p>
                 </div>
@@ -1210,8 +1313,10 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
           <div>
             <CardTitle>
               {kind === "account"
-                ? "Your accounts"
-                : `All ${meta.title.toLowerCase()}`}
+                ? "Provider Accounts"
+                : kind === "api"
+                  ? "API Configurations"
+                  : meta.title}
             </CardTitle>
             <p className="mt-1 text-xs text-slate-500">
               {filtered.length} {filtered.length === 1 ? "record" : "records"}{" "}
@@ -1321,22 +1426,22 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <span className="mb-3 flex size-11 items-center justify-center rounded-full bg-slate-100">
-              <Search className="size-5 text-slate-400" />
+            <span className="mb-3 flex size-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {kind === "account" ? <Server className="size-5" /> : kind === "domain" ? <Globe2 className="size-5" /> : kind === "hosting" ? <Server className="size-5" /> : kind === "email" ? <Mail className="size-5" /> : kind === "subscription" ? <CreditCard className="size-5" /> : <KeyRound className="size-5" />}
             </span>
-            <p className="text-sm font-medium text-slate-800">
-              No records found
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-50">
+              {kind === "account" ? "No provider accounts added yet" : kind === "domain" ? "No domains added yet" : kind === "hosting" ? "No hosting services added yet" : kind === "email" ? "No email accounts added yet" : kind === "subscription" ? "No subscriptions added yet" : "No API configurations added yet"}
             </p>
-            <p className="mt-1 max-w-xs text-xs text-slate-500">
-              Try adjusting your search or filters, or add a new record.
+            <p className="mt-1 max-w-xs text-xs text-slate-500 dark:text-slate-400">
+              {query ? "No records match the current search or filter." : "Add the first record to start building this workspace view."}
             </p>
             <Button className="mt-4" size="sm" onClick={openCreate}>
               <Plus className="size-3.5" />
-              Add {meta.singular}
+              {kind === "account" ? "Add Account" : kind === "domain" ? "Add Domain" : kind === "hosting" ? "Add Hosting" : kind === "email" ? "Add Email Account" : kind === "subscription" ? "Add Subscription" : "Add Configuration"}
             </Button>
           </div>
         ) : kind === "account" && layout === "grid" ? (
-          <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid items-stretch gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
             {filtered.map((record) => {
               const linked = [
                 ...data.domain,
@@ -1347,7 +1452,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
               return (
                 <article
                   key={record.id}
-                  className="group rounded-lg border border-slate-200 bg-white p-4 text-left transition hover:border-blue-300 hover:shadow-sm"
+                  className="group flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-4 text-left text-slate-900 transition hover:border-blue-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-50"
                 >
                   <div className="flex items-start justify-between">
                     <button
@@ -1357,7 +1462,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                     >
                       <ProviderMark name={String(record.provider)} />
                       <span className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-900">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-50">
                           {String(record.name)}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-500">
@@ -1462,7 +1567,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                         column.key === "name" ||
                         column.key === "address" ||
                         column.key === "project"
-                          ? "font-medium text-slate-900"
+                          ? "font-medium text-slate-900 dark:text-slate-50"
                           : ""
                       }
                     >
@@ -1472,6 +1577,20 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                     </TableCell>
                   ))}
                   <TableCell onClick={(event) => event.stopPropagation()}>
+                              {kind === "api" && canSyncApi(record) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mr-2 h-8 px-2"
+                        disabled={syncingApiIds.has(String(record.id))}
+                        onClick={() => void syncApi(record)}
+                      >
+                        <RefreshCw
+                          className={`size-3.5 ${syncingApiIds.has(String(record.id)) ? "animate-spin" : ""}`}
+                        />
+                        Sync Usage
+                      </Button>
+                    )}
                     {kind === "account" && canSyncAccount(record) && (
                       <Button
                         variant="outline"
@@ -1522,12 +1641,12 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
           </Table>
         )}
       </Card>
-      {kind === "api" && (
+      {kind === "api" && records.length > 0 && (
         <Card className="shadow-none">
           <CardHeader>
             <CardTitle>Monthly usage by project</CardTitle>
             <p className="text-xs text-slate-500">
-              Demo costs compared with each configured monthly budget.
+              Live usage compared with each configured monthly budget.
             </p>
           </CardHeader>
           <CardContent>
@@ -1607,7 +1726,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                 : kind === "account"
                   ? "Connect Cloudflare or GoDaddy with encrypted API credentials, or keep manual tracking."
                   : kind === "api"
-                    ? "Track usage with demo values only. Do not enter a real API secret."
+                    ? "Connect an API key for live usage sync or track monthly spend manually."
                     : "This record is saved to your private workspace and does not connect to the external provider."}
             </DialogDescription>
           </DialogHeader>
@@ -1911,8 +2030,7 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
         )}
         {recordKind === "api" && (
           <p className="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-800">
-            Usage, key identifiers, and costs are sample data. No API
-            credentials are stored.
+            Usage and costs update through live provider sync when API credentials are configured.
           </p>
         )}
       </div>

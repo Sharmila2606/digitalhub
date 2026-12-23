@@ -9,7 +9,6 @@ import {
   Bell,
   ChevronDown,
   CircleHelp,
-  Command,
   CreditCard,
   Database,
   Globe2,
@@ -19,7 +18,6 @@ import {
   Search,
   Server,
   Settings2,
-  ShieldCheck,
   UserRound,
   X,
 } from "lucide-react";
@@ -108,11 +106,15 @@ function SidebarContent({
   collapsed = false,
   profileName,
   workspaceName,
+  onSettings,
+  onSignOut,
 }: {
   onNavigate?: () => void;
   collapsed?: boolean;
   profileName: string;
   workspaceName: string;
+  onSettings: () => void;
+  onSignOut: () => void;
 }) {
   const pathname = usePathname();
   return (
@@ -134,7 +136,7 @@ function SidebarContent({
         {navigation.map((group) => (
           <div key={group.section}>
             {!collapsed && (
-              <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+              <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-300/80">
                 {group.section}
               </p>
             )}
@@ -150,7 +152,7 @@ function SidebarContent({
                         href={href}
                         onClick={onNavigate}
                         aria-label={label}
-                        className={`group flex h-9 items-center gap-3 rounded-md px-3 text-[13px] transition-colors ${active ? "bg-blue-600/20 font-medium text-white" : "text-slate-400 hover:bg-white/5 hover:text-slate-100"} ${collapsed ? "justify-center px-0" : ""}`}
+                        className={`group flex h-9 items-center gap-3 rounded-md px-3 text-[13px] transition-colors ${active ? "bg-blue-600/20 font-medium text-white" : "text-slate-200 hover:text-white hover:bg-white/5"} ${collapsed ? "justify-center px-0" : ""}`}
                       >
                         <Icon
                           className={`size-[17px] shrink-0 ${active ? "text-blue-300" : "text-slate-500 group-hover:text-slate-300"}`}
@@ -171,43 +173,39 @@ function SidebarContent({
           </div>
         ))}
       </nav>
-      {!collapsed && (
-        <div className="px-3 pb-4">
-          <div className="rounded-md border border-slate-700 bg-slate-800/60 p-3">
-            <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-200">
-              <ShieldCheck className="size-3.5 text-emerald-400" /> Manual
-              tracking
-            </div>
-            <p className="text-[11px] leading-relaxed text-slate-400">
-              No provider integrations are active. Provider details are tracked
-              manually.
-            </p>
-          </div>
-        </div>
-      )}
       <div
         className={`border-t border-slate-700/70 p-3 ${collapsed ? "flex justify-center" : ""}`}
       >
         {!collapsed ? (
-          <div className="flex items-center gap-3 rounded-md px-2 py-2">
-            <Avatar className="size-8">
-              <AvatarFallback className="size-8 bg-slate-700 text-slate-100">
-                {profileName
-                  .split(" ")
-                  .map((part) => part[0])
-                  .join("")
-                  .slice(0, 2)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-white">
-                {profileName}
-              </p>
-              <p className="truncate text-[11px] text-slate-500">
-                {workspaceName}
-              </p>
-            </div>
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-slate-800/60">
+                <Avatar className="size-8">
+                  <AvatarFallback className="size-8 bg-slate-700 text-slate-100">
+                    {profileName
+                      .split(" ")
+                      .map((part) => part[0])
+                      .join("")
+                      .slice(0, 2)}
+                  </AvatarFallback>
+                </Avatar>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-white">
+                    {profileName}
+                  </p>
+                  <p className="truncate text-[11px] text-slate-500">
+                    {workspaceName}
+                  </p>
+                </div>
+                <ChevronDown className="ml-auto size-3.5 shrink-0 text-slate-500" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top" align="start" className="mb-1 w-56">
+              <DropdownMenuItem onSelect={onSettings}>Profile &amp; Workspace Settings</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onSignOut}>Sign Out</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         ) : (
           <Avatar className="size-8">
             <AvatarFallback className="size-8 bg-slate-700 text-slate-100">
@@ -231,7 +229,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const today = useToday();
   const renewalThreshold = Number(settings.warningThreshold) || 30;
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(false);
+  const collapsed = false;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -288,7 +286,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <TooltipProvider delayDuration={300}>
       <div
-        className={`min-h-screen bg-slate-50 text-slate-900 ${settings.darkTheme ? "theme-dark" : ""}`}
+        className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100"
       >
         <aside
           className={`fixed inset-y-0 left-0 z-30 hidden flex-col bg-[#0F172A] transition-[width] duration-200 lg:flex ${collapsed ? "w-[76px]" : "w-[248px]"}`}
@@ -297,21 +295,14 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             collapsed={collapsed}
             profileName={settings.displayName}
             workspaceName={settings.workspaceName}
+            onSettings={() => router.push("/dashboard/settings")}
+            onSignOut={() => void signOut()}
           />
         </aside>
         <div
           className={`min-h-screen transition-[padding] duration-200 ${collapsed ? "lg:pl-[76px]" : "lg:pl-[248px]"}`}
         >
-          <header className="sticky top-0 z-20 flex h-[68px] items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur md:px-7">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="hidden lg:inline-flex"
-              onClick={() => setCollapsed((value) => !value)}
-              aria-label="Toggle sidebar"
-            >
-              <Command className="size-4" />
-            </Button>
+          <header className="sticky top-0 z-20 flex h-[68px] items-center gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur md:px-7 dark:border-slate-800 dark:bg-slate-900/95">
             <Button
               variant="ghost"
               size="icon"
@@ -322,11 +313,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <Menu className="size-5" />
             </Button>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-slate-800">
+              <p className="truncate text-[13px] font-semibold text-slate-800">
                 {pageTitle}
               </p>
-              <p className="hidden text-[11px] text-slate-400 sm:block">
-                {settings.workspaceName} workspace
+              <p className="hidden max-w-[240px] truncate text-xs text-slate-400 sm:block">
+                {settings.workspaceName}
               </p>
             </div>
             <div className="relative hidden w-full max-w-[330px] md:block">
@@ -339,13 +330,13 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                   if (event.key === "Escape") setQuery("");
                 }}
                 placeholder="Search services, domains..."
-                className="h-9 border-slate-200 bg-slate-50 pl-9 pr-12 text-xs focus:bg-white"
+                className="h-9 border-slate-200 bg-slate-50 pl-9 pr-20 text-[13px] text-slate-900 focus:bg-white dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50 dark:focus:bg-slate-900"
               />
-              <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-400">
-                ⌘ K
+              <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                Ctrl K
               </kbd>
               {query && (
-                <div className="absolute left-0 right-0 top-11 z-50 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg">
+                <div className="absolute left-0 right-0 top-11 z-50 overflow-hidden rounded-md border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
                   {results.length ? (
                     results.map(({ kind, record }) => (
                       <button
@@ -421,12 +412,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </DropdownMenuContent>
             </DropdownMenu>
           </header>
-          <div className="border-b border-blue-100 bg-blue-50/80 px-5 py-2 text-center text-[11px] text-blue-800 md:px-8">
-            <span className="mr-1.5 inline-block size-1.5 rounded-full bg-blue-500 align-middle" />
-            Private workspace <span className="mx-1.5 text-blue-300">·</span>
-            Records are scoped to your account.
-          </div>
-          <main className="mx-auto w-full max-w-[1480px] px-4 py-6 md:px-7 md:py-8">
+          <main className="mx-auto w-full max-w-[1480px] px-4 py-6 md:px-7 md:py-8 dark:text-slate-100">
             {children}
           </main>
         </div>
@@ -489,6 +475,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 onNavigate={() => setMobileOpen(false)}
                 profileName={settings.displayName}
                 workspaceName={settings.workspaceName}
+                onSettings={() => router.push("/dashboard/settings")}
+                onSignOut={() => void signOut()}
               />
             </div>
           </SheetContent>

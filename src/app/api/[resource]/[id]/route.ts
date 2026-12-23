@@ -1,6 +1,7 @@
 import { getAuthenticatedSupabase } from "@/lib/supabase/auth-context";
 import { fromDatabaseRow, resourceSlugs, resourceTables, toDatabaseRow, validateResource, validateResourceReferences } from "@/lib/resource-db";
 import { prepareProviderAccountCredentialWrite } from "@/lib/provider-account-credentials";
+import { encryptProviderCredential } from "@/lib/provider-credentials";
 import { entityKinds, type EntityKind } from "@/types";
 
 type RouteContext = { params: Promise<{ resource: string; id: string }> };
@@ -48,7 +49,27 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (referenceError) return Response.json({ message: referenceError }, { status: 422 });
 
   let credentialWrite = null;
+  let apiCredentialWrite: Record<string, unknown> | null = null;
   let syncStatusUpdate: Record<string, unknown> = {};
+  if (kind === "api") {
+    try {
+      const rawKey = typeof changes.apiKey === "string" ? changes.apiKey.trim() : "";
+      const provider = String(changes.provider ?? existing.data.provider).toLowerCase();
+      const supportsLiveSync = ["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(provider);
+      if (rawKey) {
+        apiCredentialWrite = {
+          api_key: encryptProviderCredential(rawKey),
+          sync_status: "idle",
+        };
+      } else if (!supportsLiveSync) {
+        apiCredentialWrite = { sync_status: "manual", last_synced_at: null };
+      } else if (String(changes.provider ?? existing.data.provider).toLowerCase() !== provider || !existing.data.api_key) {
+        apiCredentialWrite = { sync_status: "idle" };
+      }
+    } catch {
+      return Response.json({ message: "Provider credential encryption is not configured." }, { status: 500 });
+    }
+  }
   if (kind === "account") {
     try {
       const prepared = prepareProviderAccountCredentialWrite(changes, existing.data as Record<string, unknown>);
@@ -91,14 +112,26 @@ export async function PATCH(request: Request, context: RouteContext) {
             api_secret: credentialWrite.api_secret,
             ...syncStatusUpdate,
           }
-        : {}),
+        : apiCredentialWrite ?? {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
     .eq("owner_id", user.id)
     .select("*")
     .single();
-  if (error) return Response.json({ message: "Could not update this workspace record." }, { status: 500 });
+  if (error) {
+    console.error(`PATCH /api/${resource}/${id} failed`, {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    const recordType = kind === "api" ? "API configuration" : "workspace record";
+    return Response.json(
+      { message: `Could not update ${recordType}: ${error.message} (${error.code}).` },
+      { status: 500 },
+    );
+  }
 
   return Response.json(fromDatabaseRow(kind, data as Record<string, unknown>));
 }

@@ -1,7 +1,8 @@
-import { Activity } from "lucide-react";
+import { Calendar } from "lucide-react";
 import {
   Bar,
   BarChart,
+  LabelList,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
@@ -24,8 +25,8 @@ export function SpendingChart({ data }: { data: SpendingDatum[] }) {
       <CardHeader className="pb-0">
         <div className="flex items-center justify-between">
           <CardTitle>Spending overview</CardTitle>
-          <span className="flex items-center gap-1 text-[11px] text-slate-400">
-            <Activity className="size-3.5" />
+          <span className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+            <Calendar className="size-3.5" />
             Monthly
           </span>
         </div>
@@ -38,43 +39,54 @@ export function SpendingChart({ data }: { data: SpendingDatum[] }) {
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={data}
-              margin={{ top: 8, right: 12, left: -18, bottom: 0 }}
+              margin={{ top: 28, right: 12, left: 0, bottom: 4 }}
             >
               <CartesianGrid vertical={false} stroke="#eef2f6" />
               <XAxis
                 dataKey="category"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#64748b", fontSize: 10 }}
+                tick={{ fill: "var(--text-muted)", fontSize: 11 }}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#94a3b8", fontSize: 10 }}
+                tick={{ fill: "var(--text-muted)", fontSize: 11 }}
                 tickFormatter={(value: number) => `$${value}`}
+                domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.25)]}
               />
               <Tooltip
                 cursor={{ fill: "#f8fafc" }}
                 formatter={(value) => [formatMoney(Number(value)), "Monthly"]}
                 contentStyle={{
                   borderRadius: 8,
-                  border: "1px solid #e2e8f0",
+                  backgroundColor: "var(--card)",
+                  border: "1px solid var(--card-border)",
+                  color: "var(--text-primary)",
                   fontSize: 12,
                 }}
               />
               <Bar
                 dataKey="amount"
                 fill="#2563EB"
-                radius={[4, 4, 0, 0]}
+                radius={[6, 6, 0, 0]}
                 maxBarSize={34}
-              />
+              >
+                <LabelList
+                  dataKey="amount"
+                  position="top"
+                  offset={8}
+                  formatter={(value) =>
+                    Number(value) > 0 ? formatMoney(Number(value)) : ""
+                  }
+                  fill="var(--text-secondary)"
+                  fontSize={12}
+                  fontWeight={600}
+                />
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <p className="mt-2 text-[10px] text-slate-400">
-          USD totals only. Other currencies are not converted; API spend is
-          estimated.
-        </p>
       </CardContent>
     </Card>
   );

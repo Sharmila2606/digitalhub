@@ -57,7 +57,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-lg border border-slate-200 bg-white shadow-sm",
+        "rounded-lg border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900",
         className,
       )}
       {...props}
@@ -82,7 +82,7 @@ export function CardTitle({
   return (
     <h3
       className={cn(
-        "text-sm font-semibold tracking-tight text-slate-900",
+        "text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100",
         className,
       )}
       {...props}
@@ -93,7 +93,7 @@ export function CardDescription({
   className,
   ...props
 }: React.HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn("text-sm text-slate-500", className)} {...props} />;
+  return <p className={cn("text-sm text-slate-500 dark:text-slate-400", className)} {...props} />;
 }
 export function CardContent({
   className,
@@ -117,7 +117,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      "flex h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-1 text-sm text-slate-900 shadow-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-50",
+      "flex h-9 w-full rounded-md border border-slate-200 bg-white px-3 py-1 text-sm text-slate-900 shadow-sm outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100",
       className,
     )}
     {...props}
@@ -131,7 +131,7 @@ export function Label({
   return (
     <LabelPrimitive.Root
       className={cn(
-        "text-sm font-medium leading-none text-slate-700 peer-disabled:cursor-not-allowed peer-disabled:opacity-70",
+        "text-sm font-medium leading-none text-slate-700 peer-disabled:cursor-not-allowed peer-disabled:opacity-70 dark:text-slate-300",
         className,
       )}
       {...props}
@@ -323,7 +323,7 @@ export function SelectTrigger({
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        "flex h-9 w-full items-center justify-between rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700 shadow-sm outline-none focus:ring-2 focus:ring-blue-100 data-[placeholder]:text-slate-400",
+        "flex h-9 w-full items-center justify-between rounded-md border border-slate-200 bg-white px-3 text-sm text-slate-700 shadow-sm outline-none focus:ring-2 focus:ring-blue-100 data-[placeholder]:text-slate-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100",
         className,
       )}
       {...props}
@@ -345,7 +345,7 @@ export function SelectContent({
       <SelectPrimitive.Content
         position="popper"
         className={cn(
-          "z-[80] max-h-72 min-w-[8rem] overflow-hidden rounded-md border border-slate-200 bg-white p-1 text-slate-900 shadow-lg",
+          "z-[80] max-h-72 min-w-[8rem] overflow-hidden rounded-md border border-slate-200 bg-white p-1 text-slate-900 shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100",
           className,
         )}
         {...props}
@@ -432,7 +432,7 @@ export function Table({
   return (
     <div className="w-full overflow-x-auto">
       <table
-        className={cn("w-full caption-bottom text-sm", className)}
+        className={cn("w-full caption-bottom text-sm text-slate-600 dark:text-slate-300", className)}
         {...props}
       />
     </div>
@@ -444,7 +444,7 @@ export function TableHeader({
 }: React.HTMLAttributes<HTMLTableSectionElement>) {
   return (
     <thead
-      className={cn("[&_tr]:border-b [&_tr]:border-slate-200", className)}
+      className={cn("[&_tr]:border-b [&_tr]:border-slate-200 dark:[&_tr]:border-slate-800", className)}
       {...props}
     />
   );
@@ -464,7 +464,7 @@ export function TableRow({
   return (
     <tr
       className={cn(
-        "border-b border-slate-100 transition-colors hover:bg-slate-50/80",
+        "border-b border-slate-100 transition-colors hover:bg-slate-50/80 dark:border-slate-800 dark:hover:bg-slate-800/50",
         className,
       )}
       {...props}
@@ -478,7 +478,7 @@ export function TableHead({
   return (
     <th
       className={cn(
-        "h-11 whitespace-nowrap px-4 text-left align-middle text-xs font-medium text-slate-500",
+        "h-11 whitespace-nowrap px-4 text-left align-middle text-xs font-medium text-slate-500 dark:text-slate-400",
         className,
       )}
       {...props}
@@ -491,7 +491,7 @@ export function TableCell({
 }: React.TdHTMLAttributes<HTMLTableCellElement>) {
   return (
     <td
-      className={cn("px-4 py-3 align-middle text-sm text-slate-700", className)}
+      className={cn("px-4 py-3 align-middle text-sm text-slate-700 dark:text-slate-300", className)}
       {...props}
     />
   );

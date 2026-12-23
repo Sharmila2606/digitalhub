@@ -67,7 +67,7 @@ export function UpcomingRenewals({
             {items.length ? (
               items.map((item) => (
                 <TableRow key={`${item.kind}-${item.id}`}>
-                  <TableCell className="font-medium text-slate-900">
+                  <TableCell className="font-medium text-slate-900 dark:text-slate-50">
                     {item.name}
                   </TableCell>
                   <TableCell>{item.category}</TableCell>

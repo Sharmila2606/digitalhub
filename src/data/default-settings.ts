@@ -8,4 +8,6 @@ export const initialSettings: SettingsState = {
   warningThreshold: "30",
   dateFormat: "MMM d, yyyy",
   darkTheme: false,
+  renewalNotifications: true,
+  statusNotifications: true,
 };

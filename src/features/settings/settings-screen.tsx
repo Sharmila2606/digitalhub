@@ -2,40 +2,36 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { BellRing, Building2, Palette, Save, UserRound } from "lucide-react";
+import { BellRing, Building2, Palette, Save, ShieldCheck, UserRound } from "lucide-react";
 import { useWorkspace } from "@/components/workspace-provider";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogHeader,
+  AlertDialogTitle,
   Button,
+  Skeleton,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  Skeleton,
 } from "@/components/ui/primitives";
-import {
-  AppearanceSettings,
-  PreferencesSettings,
-  ProfileSettings,
-  WorkspaceSettings,
-} from "@/features/settings/components/settings-sections";
+import { ProfileTab } from "@/features/settings/tabs/profile-tab";
+import { WorkspaceTab } from "@/features/settings/tabs/workspace-tab";
+import { PreferencesTab } from "@/features/settings/tabs/preferences-tab";
+import { AppearanceTab } from "@/features/settings/tabs/appearance-tab";
+import { SecurityTab } from "@/features/settings/tabs/security-tab";
 import type { SettingsState } from "@/types";
+
+type SettingsTab = "profile" | "workspace" | "preferences" | "security" | "appearance";
 
 export default function SettingsScreen() {
   const workspace = useWorkspace();
   if (workspace.loading) {
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-[25px] font-semibold tracking-tight text-slate-900">
-            Settings
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Loading your workspace preferences.
-          </p>
-        </div>
-        <Skeleton className="h-72 w-full rounded-lg" />
-      </div>
-    );
+    return <div className="mx-auto max-w-4xl"><Skeleton className="h-72 w-full rounded-lg" /></div>;
   }
   return (
     <SettingsForm
@@ -56,82 +52,98 @@ function SettingsForm({
   saveSettings: (settings: SettingsState) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(settings);
+  const [base, setBase] = useState(settings);
+  const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  const [pendingTab, setPendingTab] = useState<SettingsTab | null>(null);
+  const [saving, setSaving] = useState(false);
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(base);
+
   const update = (key: keyof SettingsState, value: string | boolean) =>
     setDraft((current) => ({ ...current, [key]: value }));
+
   const save = async () => {
+    setSaving(true);
     try {
       await saveSettings(draft);
+      setBase(draft);
       toast.success("Workspace preferences saved");
     } catch (reason) {
       toast.error("Could not save workspace preferences", {
-        description:
-          reason instanceof Error ? reason.message : "Please try again.",
+        description: reason instanceof Error ? reason.message : "Please try again.",
       });
+    } finally {
+      setSaving(false);
     }
   };
 
+  const discard = () => {
+    document.documentElement.classList.toggle("dark", base.darkTheme);
+    window.localStorage.setItem("digitalhub-theme", base.darkTheme ? "dark" : "light");
+    setDraft(base);
+  };
+
+  const requestTab = (nextTab: SettingsTab) => {
+    if (nextTab === activeTab) return;
+    if (isDirty) {
+      setPendingTab(nextTab);
+      return;
+    }
+    setActiveTab(nextTab);
+  };
+
+  const footer = (
+    <>
+      <Button variant="outline" disabled={!isDirty || saving} onClick={discard}>Discard</Button>
+      <Button disabled={!isDirty || saving} onClick={() => void save()}>
+        <Save className="size-4" /> {saving ? "Saving..." : "Save changes"}
+      </Button>
+    </>
+  );
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <h1 className="text-[25px] font-semibold tracking-tight text-slate-900">
-            Settings
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Manage your workspace and preferences.
-          </p>
-        </div>
-        <Button onClick={save}>
-          <Save className="size-4" />
-          Save changes
-        </Button>
-      </div>
+    <div className="mx-auto max-w-[1060px] space-y-5">
       {settingsError && (
-        <div
-          role="alert"
-          className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
-        >
+        <div role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
           Could not load saved preferences: {settingsError}
         </div>
       )}
-      <Tabs
-        defaultValue="profile"
-        orientation="vertical"
-        className="grid gap-6 md:grid-cols-[190px_1fr]"
-      >
+      <Tabs value={activeTab} onValueChange={(value) => requestTab(value as SettingsTab)} orientation="vertical" className="grid grid-cols-1 gap-6 md:grid-cols-[220px_1fr]">
         <TabsList className="h-auto w-full flex-row justify-start gap-1 overflow-x-auto bg-transparent p-0 md:flex-col md:items-stretch">
-          <TabsTrigger value="profile" className="justify-start">
-            <UserRound className="mr-2 size-4" />
-            Profile
-          </TabsTrigger>
-          <TabsTrigger value="workspace" className="justify-start">
-            <Building2 className="mr-2 size-4" />
-            Workspace
-          </TabsTrigger>
-          <TabsTrigger value="preferences" className="justify-start">
-            <BellRing className="mr-2 size-4" />
-            Preferences
-          </TabsTrigger>
-          <TabsTrigger value="appearance" className="justify-start">
-            <Palette className="mr-2 size-4" />
-            Appearance
-          </TabsTrigger>
+          <TabsTrigger value="profile" className="justify-start"><UserRound className="mr-2 size-4" />Profile</TabsTrigger>
+          <TabsTrigger value="workspace" className="justify-start"><Building2 className="mr-2 size-4" />Workspace</TabsTrigger>
+          <TabsTrigger value="preferences" className="justify-start"><BellRing className="mr-2 size-4" />Preferences</TabsTrigger>
+          <TabsTrigger value="security" className="justify-start"><ShieldCheck className="mr-2 size-4" />Security</TabsTrigger>
+          <TabsTrigger value="appearance" className="justify-start"><Palette className="mr-2 size-4" />Appearance</TabsTrigger>
         </TabsList>
-        <div className="space-y-5">
-          <TabsContent value="profile" className="mt-0">
-            <ProfileSettings settings={draft} update={update} />
-          </TabsContent>
-          <TabsContent value="workspace" className="mt-0">
-            <WorkspaceSettings settings={draft} update={update} />
-          </TabsContent>
-          <TabsContent value="preferences" className="mt-0">
-            <PreferencesSettings settings={draft} update={update} />
-          </TabsContent>
-          <TabsContent value="appearance" className="mt-0">
-            <AppearanceSettings settings={draft} update={update} />
-          </TabsContent>
+        <div className="min-w-0">
+          <TabsContent value="profile" className="mt-0"><ProfileTab settings={draft} update={update} footer={footer} /></TabsContent>
+          <TabsContent value="workspace" className="mt-0"><WorkspaceTab settings={draft} update={update} footer={footer} /></TabsContent>
+          <TabsContent value="preferences" className="mt-0"><PreferencesTab settings={draft} update={update} footer={footer} /></TabsContent>
+          <TabsContent value="security" className="mt-0"><SecurityTab profileEmail={draft.profileEmail} /></TabsContent>
+          <TabsContent value="appearance" className="mt-0"><AppearanceTab settings={draft} update={update} footer={footer} /></TabsContent>
         </div>
       </Tabs>
+
+      <AlertDialog open={pendingTab !== null} onOpenChange={(open) => !open && setPendingTab(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>Your changes to this settings tab will be lost if you continue.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex justify-end gap-2">
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction onClick={() => {
+              if (pendingTab) {
+                document.documentElement.classList.toggle("dark", base.darkTheme);
+                window.localStorage.setItem("digitalhub-theme", base.darkTheme ? "dark" : "light");
+                setDraft(base);
+                setActiveTab(pendingTab);
+                setPendingTab(null);
+              }
+            }}>Discard & switch</AlertDialogAction>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

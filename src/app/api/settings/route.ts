@@ -4,6 +4,7 @@ import type { SettingsState } from "@/types";
 const allowedCurrencies = new Set(["USD", "CAD", "EUR", "GBP", "AUD"]);
 const allowedDateFormats = new Set(["MMM d, yyyy", "MM/dd/yyyy", "dd/MM/yyyy", "yyyy-MM-dd"]);
 const settingsColumns = "workspace_name, default_currency, warning_threshold, date_format, dark_theme";
+const notificationColumns = "renewal_notifications, status_notifications";
 
 export async function GET() {
   const { supabase, user } = await getAuthenticatedSupabase();
@@ -14,8 +15,19 @@ export async function GET() {
     .select(settingsColumns)
     .eq("owner_id", user.id)
     .maybeSingle();
-  if (error) return Response.json({ message: "Could not load workspace settings." }, { status: 500 });
+  if (error) {
+    return Response.json({ message: error.message || "Could not load workspace settings." }, { status: 500 });
+  }
   let settings = data;
+  let optionalSettings: Record<string, unknown> | null = null;
+  if (settings) {
+    const optionalResult = await supabase
+      .from("workspace_settings")
+      .select(notificationColumns)
+      .eq("owner_id", user.id)
+      .maybeSingle();
+    if (!optionalResult.error) optionalSettings = optionalResult.data;
+  }
   if (!settings) {
     const { data: inserted, error: insertError } = await supabase
       .from("workspace_settings")
@@ -37,22 +49,24 @@ export async function GET() {
         .eq("owner_id", user.id)
         .maybeSingle();
       if (reloadError || !existing) {
-        return Response.json({ message: "Could not initialize workspace settings." }, { status: 500 });
+        return Response.json({ message: reloadError?.message || "Could not initialize workspace settings." }, { status: 500 });
       }
       settings = existing;
     } else if (insertError || !inserted) {
-      return Response.json({ message: "Could not initialize workspace settings." }, { status: 500 });
+      return Response.json({ message: insertError?.message || "Could not initialize workspace settings." }, { status: 500 });
     } else {
       settings = inserted;
     }
   }
 
   return Response.json({
-    workspaceName: settings.workspace_name,
-    currency: settings.default_currency,
-    warningThreshold: String(settings.warning_threshold),
-    dateFormat: settings.date_format,
-    darkTheme: settings.dark_theme,
+    workspaceName: settings.workspace_name || "My Workspace",
+    currency: settings.default_currency || "USD",
+    warningThreshold: String(settings.warning_threshold ?? 30),
+    dateFormat: settings.date_format || "MMM d, yyyy",
+    darkTheme: settings.dark_theme === true,
+    renewalNotifications: optionalSettings?.renewal_notifications !== false,
+    statusNotifications: optionalSettings?.status_notifications !== false,
   });
 }
 
@@ -77,7 +91,7 @@ export async function PUT(request: Request) {
   const { error: profileError } = await supabase.auth.updateUser({
     data: { display_name: displayName },
   });
-  if (profileError) return Response.json({ message: "Could not update your profile." }, { status: 400 });
+  if (profileError) return Response.json({ message: profileError.message || "Could not update your profile." }, { status: 400 });
 
   const { data, error } = await supabase
     .from("workspace_settings")
@@ -90,15 +104,25 @@ export async function PUT(request: Request) {
       dark_theme: Boolean(settings.darkTheme),
       updated_at: new Date().toISOString(),
     })
-    .select("workspace_name, default_currency, warning_threshold, date_format, dark_theme")
+    .select(settingsColumns)
     .single();
-  if (error) return Response.json({ message: "Could not save workspace settings." }, { status: 500 });
+  if (error) return Response.json({ message: error.message || "Could not save workspace settings." }, { status: 500 });
+
+  await supabase
+    .from("workspace_settings")
+    .update({
+      renewal_notifications: Boolean(settings.renewalNotifications),
+      status_notifications: Boolean(settings.statusNotifications),
+    })
+    .eq("owner_id", user.id);
 
   return Response.json({
-    workspaceName: data.workspace_name,
-    currency: data.default_currency,
-    warningThreshold: String(data.warning_threshold),
-    dateFormat: data.date_format,
-    darkTheme: data.dark_theme,
+    workspaceName: data.workspace_name || "My Workspace",
+    currency: data.default_currency || "USD",
+    warningThreshold: String(data.warning_threshold ?? 30),
+    dateFormat: data.date_format || "MMM d, yyyy",
+    darkTheme: data.dark_theme === true,
+    renewalNotifications: Boolean(settings.renewalNotifications),
+    statusNotifications: Boolean(settings.statusNotifications),
   });
 }

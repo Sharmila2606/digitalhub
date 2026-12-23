@@ -19,6 +19,12 @@ export const resourceSlugs: Record<EntityKind, string> = {
   api: "api-configurations",
 };
 
+export const apiConfigurationStatuses = {
+  healthy: "Healthy",
+  budgetAlert: "Budget alert",
+  paused: "Paused",
+} as const;
+
 const columns: Record<EntityKind, Record<string, string>> = {
   account: {
     provider: "provider", name: "name", email: "email", category: "category", notes: "notes", connection: "connection_type",
@@ -55,6 +61,13 @@ export function validateResource(kind: EntityKind, values: Record<string, unknow
       return `${key} is required.`;
     }
   }
+  if (
+    kind === "api" &&
+    values.status !== undefined &&
+    !Object.values(apiConfigurationStatuses).some((status) => status === values.status)
+  ) {
+    return `status must be one of: ${Object.values(apiConfigurationStatuses).join(", ")}.`;
+  }
   if (kind === "domain" && !/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(String(values.name))) {
     return "Enter a valid domain name.";
   }
@@ -77,6 +90,19 @@ export function validateResource(kind: EntityKind, values: Record<string, unknow
     return "Expiry date must be on or after registration date.";
   }
   return null;
+}
+
+export function normalizeApiConfigurationValues(values: Record<string, unknown>) {
+  const normalized = { ...values };
+  const apiKey = typeof values.apiKey === "string" ? values.apiKey.trim() : "";
+  const identifier = typeof values.identifier === "string" ? values.identifier.trim() : "";
+  const usage = typeof values.usage === "string" ? values.usage.trim() : "";
+  const status = typeof values.status === "string" ? values.status.trim() : "";
+
+  normalized.identifier = identifier || (apiKey ? `••••${apiKey.slice(-4)}` : "Manual configuration");
+  normalized.usage = usage || (apiKey ? "Live API Sync" : "Manual tracking");
+  normalized.status = status || apiConfigurationStatuses.healthy;
+  return normalized;
 }
 
 export async function validateResourceReferences(
@@ -144,6 +170,12 @@ export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>):
           lastSyncedAt: row.last_synced_at ?? "",
           syncStatus: row.sync_status ?? "manual",
         }
-      : {}),
+      : kind === "api"
+        ? {
+            hasCredentials: Boolean(row.api_key),
+            lastSyncedAt: row.last_synced_at ?? "",
+            syncStatus: row.sync_status ?? "manual",
+          }
+        : {}),
   } as Entity;
 }
