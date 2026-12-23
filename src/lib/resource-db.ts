@@ -24,7 +24,7 @@ const columns: Record<EntityKind, Record<string, string>> = {
     provider: "provider", name: "name", email: "email", category: "category", notes: "notes", connection: "connection_type",
   },
   domain: {
-    name: "name", registrar: "registrar", accountId: "account_id", registeredOn: "registered_on", renewalDate: "expiry_date", autoRenew: "auto_renew", cost: "annual_cost", currency: "currency", notes: "notes",
+    name: "name", registrar: "registrar", accountId: "account_id", registeredOn: "registered_on", renewalDate: "expiry_date", autoRenew: "auto_renew", providerStatus: "provider_status", cost: "annual_cost", currency: "currency", notes: "notes",
   },
   hosting: {
     name: "name", provider: "provider", accountId: "account_id", type: "hosting_type", domainId: "domain_id", billingCycle: "billing_cycle", cost: "cost", currency: "currency", renewalDate: "renewal_date", status: "status", notes: "notes",
@@ -42,7 +42,7 @@ const columns: Record<EntityKind, Record<string, string>> = {
 
 const requiredFields: Record<EntityKind, string[]> = {
   account: ["provider", "name", "email"],
-  domain: ["name", "registrar", "accountId", "registeredOn", "renewalDate", "cost"],
+  domain: ["name", "registrar", "accountId", "registeredOn", "cost"],
   hosting: ["name", "provider", "type", "cost"],
   email: ["address", "provider", "assignedUser"],
   subscription: ["name", "provider", "plan", "amount", "renewalDate"],
@@ -66,7 +66,14 @@ export function validateResource(kind: EntityKind, values: Record<string, unknow
       return `${key} must be a non-negative number.`;
     }
   }
-  if (kind === "domain" && String(values.renewalDate) < String(values.registeredOn)) {
+  if (
+    kind === "domain" &&
+    typeof values.renewalDate === "string" &&
+    values.renewalDate.trim() &&
+    typeof values.registeredOn === "string" &&
+    values.registeredOn.trim() &&
+    values.renewalDate < values.registeredOn
+  ) {
     return "Expiry date must be on or after registration date.";
   }
   return null;
@@ -101,7 +108,12 @@ export function toDatabaseRow(kind: EntityKind, values: Record<string, unknown>)
   return Object.fromEntries(
     Object.entries(columns[kind])
       .filter(([key]) => values[key] !== undefined)
-      .map(([key, column]) => [column, values[key] === "" ? null : values[key]]),
+      .map(([key, column]) => {
+        if (kind === "domain" && key === "autoRenew") {
+          return [column, typeof values[key] === "boolean" ? values[key] : null];
+        }
+        return [column, values[key] === "" ? null : values[key]];
+      }),
   );
 }
 
@@ -109,8 +121,29 @@ export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>):
   const mapped = Object.fromEntries(
     Object.entries(columns[kind]).map(([key, column]) => {
       const value = row[column];
-      return [key, typeof value === "number" ? String(value) : value ?? (key === "autoRenew" ? false : "")];
+      return [
+        key,
+        typeof value === "number"
+          ? String(value)
+          : value,
+      ];
     }),
   );
-  return { id: String(row.id), kind, ...mapped } as Entity;
+  return {
+    id: String(row.id),
+    kind,
+    ...mapped,
+    ...(kind === "account"
+      ? {
+          hasCredentials:
+            String(row.provider).toLowerCase() === "cloudflare"
+              ? Boolean(row.api_token)
+              : String(row.provider).toLowerCase() === "godaddy"
+                ? Boolean(row.api_key && row.api_secret)
+                : false,
+          lastSyncedAt: row.last_synced_at ?? "",
+          syncStatus: row.sync_status ?? "manual",
+        }
+      : {}),
+  } as Entity;
 }

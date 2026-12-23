@@ -15,7 +15,7 @@ export function formatMoney(value: number | string, currency = "USD") {
 }
 
 export function daysUntil(date: string, today: string) {
-  if (!date || !today) return 0;
+  if (!date || !today) return NaN;
   const target = new Date(`${date}T00:00:00`);
   const reference = new Date(`${today}T00:00:00`);
   return Math.ceil((target.getTime() - reference.getTime()) / 86400000);

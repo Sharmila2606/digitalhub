@@ -72,8 +72,10 @@ export async function PUT(request: Request) {
   if (!allowedDateFormats.has(settings.dateFormat)) return Response.json({ message: "Choose a supported date format." }, { status: 422 });
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > 365) return Response.json({ message: "Renewal threshold must be between 1 and 365 days." }, { status: 422 });
 
+  const displayName =
+    typeof settings.displayName === "string" ? settings.displayName.trim() : "";
   const { error: profileError } = await supabase.auth.updateUser({
-    data: { display_name: settings.displayName.trim() },
+    data: { display_name: displayName },
   });
   if (profileError) return Response.json({ message: "Could not update your profile." }, { status: 400 });
 

@@ -1,6 +1,6 @@
 import type { EntityKind, WorkspaceData } from "@/types";
 
-export type Field = { key: string; label: string; type?: "text" | "email" | "date" | "number" | "select" | "textarea" | "switch"; required?: boolean; options?: string[]; dynamic?: "accounts" | "domains"; placeholder?: string };
+export type Field = { key: string; label: string; type?: "text" | "email" | "date" | "number" | "select" | "textarea" | "switch" | "password"; required?: boolean; options?: string[]; dynamic?: "accounts" | "domains"; placeholder?: string };
 
 export const kindLabels: Record<EntityKind, string> = {
   account: "Provider account", domain: "Domain", hosting: "Hosting service", email: "Email account", subscription: "Subscription", api: "API configuration",
@@ -21,9 +21,13 @@ export function getFields(kind: EntityKind, data: WorkspaceData): Field[] {
   const commonStatus = ["Active", "Inactive", "Paused"];
   const fields: Record<EntityKind, Field[]> = {
     account: [
-      { key: "provider", label: "Provider", type: "select", required: true, options: ["GoDaddy", "Hostinger", "Namecheap", "Zoho Mail", "Google Workspace", "Microsoft 365", "OpenAI", "Anthropic", "Google", "GitHub", "OpenRouter", "DigitalOcean", "AWS", "Other"] },
+      { key: "provider", label: "Provider", type: "select", required: true, options: ["Cloudflare", "GoDaddy", "Hostinger", "Zoho Mail", "Google Workspace", "Microsoft 365", "OpenAI", "Anthropic", "Google", "GitHub", "OpenRouter", "DigitalOcean", "AWS", "Other"] },
       { key: "name", label: "Account name", required: true, placeholder: "e.g. Studio hosting" },
       { key: "email", label: "Login email", type: "email", required: true, placeholder: "name@company.com" },
+      { key: "connection", label: "Connection type", type: "select", required: true, options: ["Manual", "API"] },
+      { key: "apiToken", label: "API token", type: "password", placeholder: "Cloudflare API token" },
+      { key: "apiKey", label: "API key", type: "password", placeholder: "Provider API key" },
+      { key: "apiSecret", label: "API secret", type: "password", placeholder: "Provider API secret" },
       { key: "category", label: "Account category", type: "select", options: ["Domains", "Hosting", "Email", "AI & APIs", "Software", "Other"] },
       { key: "notes", label: "Notes", type: "textarea" },
     ],
@@ -32,7 +36,7 @@ export function getFields(kind: EntityKind, data: WorkspaceData): Field[] {
       { key: "registrar", label: "Registrar", type: "select", required: true, options: ["GoDaddy", "Namecheap", "Hostinger", "Cloudflare", "Other"] },
       { key: "accountId", label: "Provider account", type: "select", dynamic: "accounts", required: true },
       { key: "registeredOn", label: "Registration date", type: "date", required: true },
-      { key: "renewalDate", label: "Expiry date", type: "date", required: true },
+      { key: "renewalDate", label: "Expiry date", type: "date" },
       { key: "autoRenew", label: "Auto renew", type: "switch" },
       { key: "cost", label: "Annual cost", type: "number", required: true, placeholder: "19.99" },
       { key: "currency", label: "Currency", type: "select", options: ["USD", "CAD", "EUR", "GBP", "AUD"] },

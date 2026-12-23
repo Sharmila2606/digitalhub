@@ -77,6 +77,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/primitives";
 import { formatDate, formatMoney, daysUntil } from "@/lib/utils";
+import { accountsRequests } from "@/features/accounts/api/accounts-requests";
 import { useToday } from "@/lib/use-today";
 import {
   getFields,
@@ -110,8 +111,17 @@ function statusTone(value: string) {
   return "neutral" as const;
 }
 function domainStatus(entity: Entity, today: string, threshold = 30) {
+  if (!entity.renewalDate) return "Unknown";
   const days = daysUntil(String(entity.renewalDate), today);
+  if (!Number.isFinite(days)) return "Unknown";
   return days < 0 ? "Expired" : days <= threshold ? "Upcoming" : "Active";
+}
+function canSyncAccount(account: Entity) {
+  return (
+    account.connection === "API" &&
+    account.hasCredentials === true &&
+    ["cloudflare", "godaddy"].includes(String(account.provider).toLowerCase())
+  );
 }
 function ProviderMark({ name }: { name: string }) {
   const initials =
@@ -168,7 +178,10 @@ function getColumns(
       {
         label: "Expiry date",
         key: "renewalDate",
-        render: (item) => formatDate(String(item.renewalDate), dateFormat),
+        render: (item) =>
+          item.renewalDate
+            ? formatDate(String(item.renewalDate), dateFormat)
+            : "—",
         sort: "renewalDate",
       },
       {
@@ -176,6 +189,7 @@ function getColumns(
         key: "days",
         render: (item) => {
           const days = daysUntil(String(item.renewalDate), today);
+          if (!Number.isFinite(days)) return <span>—</span>;
           return (
             <span
               className={
@@ -193,10 +207,12 @@ function getColumns(
         label: "Auto renew",
         key: "autoRenew",
         render: (item) =>
-          item.autoRenew ? (
+          item.autoRenew === true ? (
             <Badge tone="success">On</Badge>
-          ) : (
+          ) : item.autoRenew === false ? (
             <Badge>Off</Badge>
+          ) : (
+            <span className="text-slate-400">Unknown</span>
           ),
       },
       {
@@ -373,7 +389,11 @@ function getColumns(
     {
       label: "Connection",
       key: "connection",
-      render: () => <Badge tone="blue">Manual</Badge>,
+      render: (item) => (
+        <Badge tone={item.connection === "API" ? "blue" : "neutral"}>
+          {String(item.connection ?? "Manual")}
+        </Badge>
+      ),
     },
   ];
 }
@@ -398,16 +418,26 @@ function initialValues(
                 ? "Healthy"
                 : "Active"
               : field.key === "autoRenew"
-                ? true
-                : field.key === "registeredOn" ||
-                    field.key === "renewalDate" ||
-                    field.key === "activity"
-                  ? today
-                  : field.key === "usage"
-                    ? "0%"
-                    : field.key === "identifier"
-                      ? "demo-••••-new"
-                      : "";
+                ? edit
+                  ? typeof edit.autoRenew === "boolean"
+                    ? edit.autoRenew
+                    : ""
+                  : true
+                : field.key === "connection"
+                  ? "Manual"
+                  : field.key === "renewalDate"
+                    ? edit
+                      ? typeof edit.renewalDate === "string"
+                        ? edit.renewalDate
+                        : ""
+                      : today
+                    : field.key === "registeredOn" || field.key === "activity"
+                      ? today
+                      : field.key === "usage"
+                        ? "0%"
+                        : field.key === "identifier"
+                          ? "demo-••••-new"
+                          : "";
       return [field.key, edit?.[field.key] ?? defaultValue];
     }),
   );
@@ -448,10 +478,25 @@ function EntityForm({
             label: option,
           }));
   const [saving, setSaving] = useState(false);
+  const providerName = String(values.provider ?? "").toLowerCase();
+  const apiConnection = kind === "account" && values.connection === "API";
+  const visibleFields = fields.filter((field) => {
+    if (field.key === "apiToken")
+      return apiConnection && providerName === "cloudflare";
+    if (field.key === "apiKey" || field.key === "apiSecret") {
+      return apiConnection && ["godaddy", "namecheap"].includes(providerName);
+    }
+    return true;
+  });
+  const hasSavedMatchingCredentials = Boolean(
+    entity?.hasCredentials &&
+    entity.connection === "API" &&
+    String(entity.provider).toLowerCase() === providerName,
+  );
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const nextErrors: Record<string, string> = {};
-    for (const field of fields) {
+    for (const field of visibleFields) {
       const value = values[field.key];
       if (field.required && !String(value ?? "").trim())
         nextErrors[field.key] = `${field.label} is required.`;
@@ -473,12 +518,25 @@ function EntityForm({
       if (field.type === "number" && value !== "" && Number(value) < 0)
         nextErrors[field.key] = "Enter a value of 0 or greater.";
     }
+    if (apiConnection && !hasSavedMatchingCredentials) {
+      if (
+        providerName === "cloudflare" &&
+        !String(values.apiToken ?? "").trim()
+      ) {
+        nextErrors.apiToken = "API token is required for Cloudflare.";
+      }
+      if (["godaddy", "namecheap"].includes(providerName)) {
+        if (!String(values.apiKey ?? "").trim())
+          nextErrors.apiKey = "API key is required.";
+        if (!String(values.apiSecret ?? "").trim())
+          nextErrors.apiSecret = "API secret is required.";
+      }
+    }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
       return;
     }
     const normalized = { ...values };
-    if (kind === "account") normalized.connection = "Manual";
     if (kind === "api") {
       const suffix =
         String(values.project ?? "demo")
@@ -499,7 +557,7 @@ function EntityForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {fields.map((field) => (
+        {visibleFields.map((field) => (
           <div
             key={field.key}
             className={field.type === "textarea" ? "sm:col-span-2" : ""}
@@ -631,7 +689,17 @@ function EntityForm({
                         [field.key]: event.target.value,
                       }))
                     }
-                    placeholder={field.placeholder}
+                    placeholder={
+                      (field.key === "apiToken" ||
+                        field.key === "apiKey" ||
+                        field.key === "apiSecret") &&
+                      hasSavedMatchingCredentials
+                        ? "Saved securely; leave blank to keep current"
+                        : field.placeholder
+                    }
+                    autoComplete={
+                      field.type === "password" ? "new-password" : undefined
+                    }
                   />
                 )}
                 {errors[field.key] && (
@@ -647,7 +715,9 @@ function EntityForm({
       <Separator />
       <div className="flex items-center justify-between gap-3">
         <p className="text-[11px] text-slate-400">
-          Tracking record only. No credentials are stored.
+          {kind === "account"
+            ? "API credentials are encrypted on the server and never returned to the browser."
+            : "Tracking record only. No provider credentials are stored."}
         </p>
         <div className="flex gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
@@ -733,6 +803,10 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
   const [editing, setEditing] = useState<Entity | undefined>();
   const [selected, setSelected] = useState<Entity | undefined>();
   const [deleting, setDeleting] = useState<Entity | undefined>();
+  const [syncingAccountIds, setSyncingAccountIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [syncingAllAccounts, setSyncingAllAccounts] = useState(false);
   const columns = useMemo(
     () => getColumns(kind, data, today, settings.dateFormat, renewalThreshold),
     [kind, data, today, settings.dateFormat, renewalThreshold],
@@ -744,6 +818,38 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
         .filter(Boolean),
     ),
   ];
+  const syncableAccounts = data.account.filter(canSyncAccount);
+  const syncAccount = async (account: Entity, reloadAfterSync = true) => {
+    const accountId = String(account.id);
+    setSyncingAccountIds((current) => new Set(current).add(accountId));
+    try {
+      const result = await accountsRequests.sync(accountId);
+      toast.success(
+        `Synced ${result.syncedCount} domains from ${String(account.provider)}`,
+      );
+      if (reloadAfterSync) reload();
+    } catch (reason) {
+      toast.error(`Could not sync ${String(account.provider)} domains`, {
+        description:
+          reason instanceof Error ? reason.message : "Please try again.",
+      });
+      if (reloadAfterSync) reload();
+    } finally {
+      setSyncingAccountIds((current) => {
+        const next = new Set(current);
+        next.delete(accountId);
+        return next;
+      });
+    }
+  };
+  const syncAllAccounts = async () => {
+    setSyncingAllAccounts(true);
+    for (const account of syncableAccounts) {
+      await syncAccount(account, false);
+    }
+    reload();
+    setSyncingAllAccounts(false);
+  };
   const filtered = records
     .filter((record) => {
       const text = Object.values(record).map(String).join(" ").toLowerCase();
@@ -1021,8 +1127,8 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                   },
                   {
                     label: "Connection status",
-                    value: "Manual",
-                    detail: "No live integrations",
+                    value: `${records.filter((item) => item.connection === "API").length} API`,
+                    detail: "Live provider integrations",
                     tone: "blue",
                   },
                 ];
@@ -1039,10 +1145,24 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
           </div>
           <p className="max-w-2xl text-sm text-slate-500">{meta.description}</p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus className="size-4" />
-          Add {meta.singular}
-        </Button>
+        <div className="flex items-center gap-2">
+          {kind === "domain" && syncableAccounts.length > 0 && (
+            <Button
+              variant="outline"
+              onClick={syncAllAccounts}
+              disabled={syncingAllAccounts}
+            >
+              <RefreshCw
+                className={`size-4 ${syncingAllAccounts ? "animate-spin" : ""}`}
+              />
+              Sync Now
+            </Button>
+          )}
+          <Button onClick={openCreate}>
+            <Plus className="size-4" />
+            Add {meta.singular}
+          </Button>
+        </div>
       </div>
       {loadErrors[kind] && (
         <Card className="border-amber-200 bg-amber-50/60 shadow-none">
@@ -1279,8 +1399,29 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                       {linked.length} linked{" "}
                       {linked.length === 1 ? "resource" : "resources"}
                     </span>
-                    <Badge tone="blue">Manual</Badge>
+                    <Badge
+                      tone={record.connection === "API" ? "blue" : "neutral"}
+                    >
+                      {String(record.connection ?? "Manual")}
+                    </Badge>
                   </div>
+                  {canSyncAccount(record) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-3 h-8 w-full"
+                      disabled={syncingAccountIds.has(String(record.id))}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void syncAccount(record);
+                      }}
+                    >
+                      <RefreshCw
+                        className={`size-3.5 ${syncingAccountIds.has(String(record.id)) ? "animate-spin" : ""}`}
+                      />
+                      Sync Now
+                    </Button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelected(record)}
@@ -1331,6 +1472,20 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
                     </TableCell>
                   ))}
                   <TableCell onClick={(event) => event.stopPropagation()}>
+                    {kind === "account" && canSyncAccount(record) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mr-2 h-8 px-2"
+                        disabled={syncingAccountIds.has(String(record.id))}
+                        onClick={() => void syncAccount(record)}
+                      >
+                        <RefreshCw
+                          className={`size-3.5 ${syncingAccountIds.has(String(record.id)) ? "animate-spin" : ""}`}
+                        />
+                        Sync Now
+                      </Button>
+                    )}
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -1448,9 +1603,9 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
             </DialogTitle>
             <DialogDescription>
               {kind === "domain"
-                ? "Track registration, renewal, and registrar details. This record does not change your registrar account."
+                ? "Track registration, renewal, and registrar details."
                 : kind === "account"
-                  ? "Keep account details for reference. Never add a password or access token."
+                  ? "Connect Cloudflare or GoDaddy with encrypted API credentials, or keep manual tracking."
                   : kind === "api"
                     ? "Track usage with demo values only. Do not enter a real API secret."
                     : "This record is saved to your private workspace and does not connect to the external provider."}
@@ -1639,7 +1794,21 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
               ["Login email", account.email],
               ["Provider", account.provider],
               ["Category", account.category],
-              ["Connection type", "Manual"],
+              ["Connection type", account.connection ?? "Manual"],
+              [
+                "Credentials",
+                account.hasCredentials ? "Configured" : "Not configured",
+              ],
+              [
+                "Last synced",
+                account.lastSyncedAt
+                  ? formatDate(
+                      String(account.lastSyncedAt).slice(0, 10),
+                      settings.dateFormat,
+                    )
+                  : "Never",
+              ],
+              ["Sync status", account.syncStatus ?? "manual"],
               ["Notes", account.notes || "—"],
             ].map(([label, value]) => (
               <div key={String(label)} className="rounded-md bg-slate-50 p-3">
@@ -1650,9 +1819,21 @@ export function ResourceManager({ kind }: { kind: EntityKind }) {
               </div>
             ))}
           </div>
-          <p className="mt-4 text-[11px] text-slate-400">
-            Account tracking only. DigitalHub does not connect to this provider.
-          </p>
+          {canSyncAccount(account) && (
+            <div className="mt-4 flex justify-end">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={syncingAccountIds.has(String(account.id))}
+                onClick={() => void syncAccount(account)}
+              >
+                <RefreshCw
+                  className={`size-3.5 ${syncingAccountIds.has(String(account.id)) ? "animate-spin" : ""}`}
+                />
+                Sync Now
+              </Button>
+            </div>
+          )}
         </TabsContent>
         <TabsContent value="domains">
           {resourceTab("Domains", resources.domains)}
