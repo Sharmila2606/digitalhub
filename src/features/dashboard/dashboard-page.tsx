@@ -77,7 +77,8 @@ export default function DashboardPage() {
         !["cloudflare", "godaddy"].includes(
           String(account.provider).toLowerCase(),
         )
-      ) continue;
+      )
+        continue;
       try {
         await accountsRequests.sync(String(account.id));
         synced += 1;
@@ -92,7 +93,8 @@ export default function DashboardPage() {
         !["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(
           String(configuration.provider).toLowerCase(),
         )
-      ) continue;
+      )
+        continue;
       try {
         await apiRequests.sync(String(configuration.id));
         synced += 1;
@@ -125,14 +127,22 @@ export default function DashboardPage() {
   };
 
   const subscriptionMonthly = data.subscription
-    .filter((item) => item.status === "Active" && item.currency === "USD")
+    .filter(
+      (item) =>
+        item.status === "Active" &&
+        String(item.currency ?? "USD") === settings.currency,
+    )
     .reduce(
       (sum, item) =>
         sum + Number(item.amount) / (item.billingCycle === "Annual" ? 12 : 1),
       0,
     );
   const hostingMonthly = data.hosting
-    .filter((item) => item.status === "Active" && item.currency === "USD")
+    .filter(
+      (item) =>
+        item.status === "Active" &&
+        String(item.currency ?? "USD") === settings.currency,
+    )
     .reduce(
       (sum, item) =>
         sum +
@@ -149,7 +159,7 @@ export default function DashboardPage() {
     0,
   );
   const domainMonthly = data.domain
-    .filter((item) => item.currency === "USD")
+    .filter((item) => String(item.currency ?? "USD") === settings.currency)
     .reduce((sum, item) => sum + Number(item.cost) / 12, 0);
   const monthlySpend =
     subscriptionMonthly + hostingMonthly + apiMonthly + domainMonthly;
@@ -234,7 +244,7 @@ export default function DashboardPage() {
     },
     {
       label: "Monthly spending",
-      value: formatMoney(monthlySpend),
+      value: formatMoney(monthlySpend, settings.currency),
       note: "Estimated monthly spend",
       icon: Wallet,
       tone: "slate",
@@ -265,18 +275,33 @@ export default function DashboardPage() {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-700">
+              <Button
+                size="sm"
+                className="bg-blue-600 text-white hover:bg-blue-700"
+              >
                 <Plus className="size-4" />
                 Add asset
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onSelect={() => openCreate("account")}>Add Provider Account</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openCreate("domain")}>Add Domain</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openCreate("hosting")}>Add Hosting</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openCreate("email")}>Add Email Account</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openCreate("subscription")}>Add Subscription</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openCreate("api")}>Add API Config</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("account")}>
+                Add Provider Account
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("domain")}>
+                Add Domain
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("hosting")}>
+                Add Hosting
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("email")}>
+                Add Email Account
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("subscription")}>
+                Add Subscription
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => openCreate("api")}>
+                Add API Config
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -308,7 +333,7 @@ export default function DashboardPage() {
               threshold={renewalThreshold}
               dateFormat={settings.dateFormat}
             />
-            <SpendingChart data={chartData} />
+            <SpendingChart data={chartData} currency={settings.currency} />
           </section>
           <section className="grid min-w-0 gap-5 xl:grid-cols-[1.25fr_1fr]">
             <ProviderSummary providers={providerCounts} />

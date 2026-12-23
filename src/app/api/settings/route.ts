@@ -1,7 +1,7 @@
 import { getAuthenticatedSupabase } from "@/lib/supabase/auth-context";
 import type { SettingsState } from "@/types";
 
-const allowedCurrencies = new Set(["USD", "CAD", "EUR", "GBP", "AUD"]);
+const allowedCurrencies = new Set(["USD", "INR"]);
 const allowedDateFormats = new Set(["MMM d, yyyy", "MM/dd/yyyy", "dd/MM/yyyy", "yyyy-MM-dd"]);
 const settingsColumns = "workspace_name, default_currency, warning_threshold, date_format, dark_theme";
 const notificationColumns = "renewal_notifications, status_notifications";
@@ -61,7 +61,9 @@ export async function GET() {
 
   return Response.json({
     workspaceName: settings.workspace_name || "My Workspace",
-    currency: settings.default_currency || "USD",
+    currency: allowedCurrencies.has(settings.default_currency)
+      ? settings.default_currency
+      : "USD",
     warningThreshold: String(settings.warning_threshold ?? 30),
     dateFormat: settings.date_format || "MMM d, yyyy",
     darkTheme: settings.dark_theme === true,
@@ -81,8 +83,9 @@ export async function PUT(request: Request) {
     return Response.json({ message: "Request body must be valid JSON." }, { status: 400 });
   }
   const threshold = Number(settings.warningThreshold);
+  const currency = settings.currency || "USD";
   if (!settings.workspaceName?.trim()) return Response.json({ message: "Workspace name is required." }, { status: 422 });
-  if (!allowedCurrencies.has(settings.currency)) return Response.json({ message: "Choose a supported currency." }, { status: 422 });
+  if (!allowedCurrencies.has(currency)) return Response.json({ message: "Choose a supported currency." }, { status: 422 });
   if (!allowedDateFormats.has(settings.dateFormat)) return Response.json({ message: "Choose a supported date format." }, { status: 422 });
   if (!Number.isInteger(threshold) || threshold < 1 || threshold > 365) return Response.json({ message: "Renewal threshold must be between 1 and 365 days." }, { status: 422 });
 
@@ -98,7 +101,7 @@ export async function PUT(request: Request) {
     .upsert({
       owner_id: user.id,
       workspace_name: settings.workspaceName.trim(),
-      default_currency: settings.currency,
+      default_currency: currency,
       warning_threshold: threshold,
       date_format: settings.dateFormat,
       dark_theme: Boolean(settings.darkTheme),
@@ -118,7 +121,9 @@ export async function PUT(request: Request) {
 
   return Response.json({
     workspaceName: data.workspace_name || "My Workspace",
-    currency: data.default_currency || "USD",
+    currency: allowedCurrencies.has(data.default_currency)
+      ? data.default_currency
+      : "USD",
     warningThreshold: String(data.warning_threshold ?? 30),
     dateFormat: data.date_format || "MMM d, yyyy",
     darkTheme: data.dark_theme === true,

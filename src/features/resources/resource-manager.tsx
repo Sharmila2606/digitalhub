@@ -81,6 +81,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/primitives";
+import { ProviderCombobox } from "@/components/ui/provider-combobox";
 import { formatDate, formatMoney, daysUntil } from "@/lib/utils";
 import { accountsRequests } from "@/features/accounts/api/accounts-requests";
 import { apiRequests } from "@/features/api-management/api/api-requests";
@@ -110,9 +111,15 @@ function domainName(id: string | boolean | undefined, domains: Entity[]) {
 function statusTone(value: string) {
   if (["Active", "Healthy", "Manual"].includes(value))
     return "success" as const;
-  if (["Budget alert", "Expiring", "Upcoming", "Paused", "Warning"].includes(value))
+  if (
+    ["Budget alert", "Expiring", "Upcoming", "Paused", "Warning"].includes(
+      value,
+    )
+  )
     return "warning" as const;
-  if (["Expired", "Over Budget", "Alert", "Inactive", "Critical"].includes(value))
+  if (
+    ["Expired", "Over Budget", "Alert", "Inactive", "Critical"].includes(value)
+  )
     return "danger" as const;
   return "neutral" as const;
 }
@@ -179,6 +186,7 @@ function getColumns(
   today: string,
   dateFormat: string,
   threshold: number,
+  defaultCurrency: string,
 ): Column[] {
   if (kind === "domain")
     return [
@@ -259,7 +267,10 @@ function getColumns(
         key: "cost",
         render: (item) => (
           <span className="font-medium">
-            {formatMoney(monthlyCost(item), String(item.currency ?? "USD"))}
+            {formatMoney(
+              monthlyCost(item),
+              String(item.currency ?? defaultCurrency),
+            )}
             <span className="ml-1 text-[10px] font-normal text-slate-400">
               /mo eq.
             </span>
@@ -312,7 +323,10 @@ function getColumns(
         key: "amount",
         render: (item) => (
           <span className="font-medium">
-            {formatMoney(monthlyCost(item), String(item.currency ?? "USD"))}
+            {formatMoney(
+              monthlyCost(item),
+              String(item.currency ?? defaultCurrency),
+            )}
             <span className="ml-1 text-[10px] font-normal text-slate-400">
               /mo
             </span>
@@ -355,12 +369,13 @@ function getColumns(
       {
         label: "Monthly cost",
         key: "cost",
-        render: (item) => formatMoney(String(item.cost ?? 0)),
+        render: (item) => formatMoney(String(item.cost ?? 0), defaultCurrency),
       },
       {
         label: "Budget",
         key: "budget",
-        render: (item) => formatMoney(String(item.budget ?? 0)),
+        render: (item) =>
+          formatMoney(String(item.budget ?? 0), defaultCurrency),
       },
       {
         label: "Last activity",
@@ -452,7 +467,12 @@ function initialValues(
                         : field.key === "identifier"
                           ? "Manual configuration"
                           : "";
-      return [field.key, edit?.[field.key] ?? defaultValue];
+      return [
+        field.key,
+        edit?.[field.key] ??
+          (field.key === "apiProvider" ? edit?.provider : undefined) ??
+          defaultValue,
+      ];
     }),
   );
 }
@@ -476,6 +496,19 @@ function EntityForm({
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [calendarOpen, setCalendarOpen] = useState<string | null>(null);
+  const isProviderComboboxField = (field: Field) =>
+    ["provider", "apiProvider", "registrar"].includes(field.key);
+  const savedProviderOptions =
+    kind === "domain"
+      ? data.domain.map((record) => String(record.registrar ?? ""))
+      : data[kind].map((record) => String(record.provider ?? ""));
+  const providerOptionsFor = (field: Field) =>
+    Array.from(
+      new Set([
+        ...(field.options ?? []),
+        ...savedProviderOptions.map((option) => option.trim()).filter(Boolean),
+      ]),
+    );
   const dynamicOptions = (field: Field) =>
     field.dynamic === "accounts"
       ? data.account.map((account) => ({
@@ -493,10 +526,17 @@ function EntityForm({
           }));
   const [saving, setSaving] = useState(false);
   const providerName = String(values.provider ?? "").toLowerCase();
+  const supportsApiSync = [
+    "openrouter",
+    "openai",
+    "chatgpt",
+    "anthropic",
+    "claude",
+  ].includes(providerName);
   const apiConnection = kind === "account" && values.connection === "API";
   const visibleFields = fields.filter((field) => {
     if (kind === "api" && field.key === "apiKey") {
-      return ["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(providerName);
+      return true;
     }
     if (field.key === "apiToken")
       return apiConnection && providerName === "cloudflare";
@@ -510,7 +550,7 @@ function EntityForm({
     (kind === "api"
       ? String(entity.provider).toLowerCase() === providerName
       : entity.connection === "API" &&
-        String(entity.provider).toLowerCase() === providerName)
+        String(entity.provider).toLowerCase() === providerName),
   );
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -519,6 +559,12 @@ function EntityForm({
       const value = values[field.key];
       if (field.required && !String(value ?? "").trim())
         nextErrors[field.key] = `${field.label} is required.`;
+      if (
+        ["provider", "apiProvider", "registrar"].includes(field.key) &&
+        String(value ?? "").trim().length > 60
+      ) {
+        nextErrors[field.key] = "Name must be 60 characters or fewer.";
+      }
       if (
         field.type === "email" &&
         value &&
@@ -556,13 +602,23 @@ function EntityForm({
       return;
     }
     const normalized = { ...values };
+    for (const field of fields) {
+      if (["provider", "apiProvider", "registrar"].includes(field.key)) {
+        normalized[field.key] = String(values[field.key] ?? "").trim();
+      }
+    }
+    if (kind === "api" && normalized.apiProvider !== undefined) {
+      normalized.provider = normalized.apiProvider;
+      delete normalized.apiProvider;
+    }
     if (kind === "api") {
       const apiKey = String(values.apiKey ?? "").trim();
       normalized.identifier =
         entity?.identifier ??
         (apiKey ? `••••${apiKey.slice(-4)}` : "Manual configuration");
       normalized.usage =
-        entity?.usage ?? (apiKey ? "Live API Sync" : "Manual tracking");
+        entity?.usage ??
+        (apiKey && supportsApiSync ? "Live API Sync" : "Manual tracking");
       normalized.activity = new Date().toISOString().slice(0, 10);
     }
     setSaving(true);
@@ -607,7 +663,21 @@ function EntityForm({
                     <span className="ml-0.5 text-red-500">*</span>
                   )}
                 </Label>
-                {field.type === "select" ? (
+                {isProviderComboboxField(field) ? (
+                  <ProviderCombobox
+                    value={String(values[field.key] ?? "")}
+                    options={providerOptionsFor(field)}
+                    placeholder={
+                      field.placeholder ?? "Type or search provider..."
+                    }
+                    onChange={(value) =>
+                      setValues((current) => ({
+                        ...current,
+                        [field.key]: value,
+                      }))
+                    }
+                  />
+                ) : field.type === "select" ? (
                   <Select
                     value={String(values[field.key] ?? "")}
                     onValueChange={(value: string) =>
@@ -722,9 +792,8 @@ function EntityForm({
                 )}
                 {kind === "api" && field.key === "apiKey" && (
                   <p className="mt-1 text-[11px] text-slate-500">
-                    {providerName === "openai" || providerName === "chatgpt" || providerName === "anthropic" || providerName === "claude"
-                      ? "OpenAI and Anthropic require an Admin API key for live usage sync."
-                      : "OpenRouter usage sync reads the current key usage and limit. Gemini can be tracked manually."}
+                    Optional: encrypted at rest; OpenAI &amp; Anthropic require
+                    an Admin key for live usage sync.
                   </p>
                 )}
                 {errors[field.key] && (
@@ -738,15 +807,15 @@ function EntityForm({
         ))}
       </div>
       <Separator />
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[11px] text-slate-400">
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 flex-1 pr-4 text-xs text-slate-400">
           {kind === "account"
             ? "API credentials are encrypted on the server and never returned to the browser."
             : kind === "api"
               ? "API keys are encrypted on the server. Leave the field blank to keep an existing key; Gemini can be tracked manually."
               : "Tracking record only. No provider credentials are stored."}
         </p>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
@@ -848,8 +917,23 @@ export function ResourceManager({
   );
   const [syncingAllApis, setSyncingAllApis] = useState(false);
   const columns = useMemo(
-    () => getColumns(kind, data, today, settings.dateFormat, renewalThreshold),
-    [kind, data, today, settings.dateFormat, renewalThreshold],
+    () =>
+      getColumns(
+        kind,
+        data,
+        today,
+        settings.dateFormat,
+        renewalThreshold,
+        settings.currency,
+      ),
+    [
+      kind,
+      data,
+      today,
+      settings.dateFormat,
+      renewalThreshold,
+      settings.currency,
+    ],
   );
   const providers = [
     ...new Set(
@@ -899,7 +983,8 @@ export function ResourceManager({
       toast.success(`Synced usage for ${String(configuration.provider)}`);
     } catch (reason) {
       toast.error(`Could not sync ${String(configuration.provider)} usage`, {
-        description: reason instanceof Error ? reason.message : "Please try again.",
+        description:
+          reason instanceof Error ? reason.message : "Please try again.",
       });
     } finally {
       setSyncingApiIds((current) => {
@@ -1069,11 +1154,13 @@ export function ResourceManager({
                 records
                   .filter(
                     (item) =>
-                      item.status !== "Inactive" && item.currency === "USD",
+                      item.status !== "Inactive" &&
+                      String(item.currency ?? "USD") === settings.currency,
                   )
                   .reduce((sum, item) => sum + monthlyCost(item), 0),
+                settings.currency,
               ),
-              detail: "USD equivalent",
+              detail: `${settings.currency} total`,
               tone: "blue",
             },
           ]
@@ -1122,9 +1209,11 @@ export function ResourceManager({
                     records
                       .filter(
                         (item) =>
-                          item.status === "Active" && item.currency === "USD",
+                          item.status === "Active" &&
+                          String(item.currency ?? "USD") === settings.currency,
                       )
                       .reduce((sum, item) => sum + monthlyCost(item), 0),
+                    settings.currency,
                   ),
                   detail: "Estimated recurring spend",
                   tone: "green",
@@ -1165,11 +1254,11 @@ export function ResourceManager({
                   {
                     label: "Monthly API spend",
                     value: formatMoney(
-                      records
-                        .filter(
-                          (item) => item.currency === "USD" || !item.currency,
-                        )
-                        .reduce((sum, item) => sum + Number(item.cost ?? 0), 0),
+                      records.reduce(
+                        (sum, item) => sum + Number(item.cost ?? 0),
+                        0,
+                      ),
+                      settings.currency,
                     ),
                     detail: "Current month spend",
                     tone: "amber",
@@ -1254,16 +1343,16 @@ export function ResourceManager({
           <Button onClick={openCreate}>
             <Plus className="size-4" />
             {kind === "account"
-              ? "+ Add Account"
+              ? "Add Account"
               : kind === "domain"
-                ? "+ Add Domain"
+                ? "Add Domain"
                 : kind === "hosting"
-                  ? "+ Add Hosting"
+                  ? "Add Hosting"
                   : kind === "email"
-                    ? "+ Add Email Account"
+                    ? "Add Email Account"
                     : kind === "subscription"
-                      ? "+ Add Subscription"
-                      : "+ Add Configuration"}
+                      ? "Add Subscription"
+                      : "Add Configuration"}
           </Button>
         </div>
       </div>
@@ -1427,17 +1516,51 @@ export function ResourceManager({
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
             <span className="mb-3 flex size-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {kind === "account" ? <Server className="size-5" /> : kind === "domain" ? <Globe2 className="size-5" /> : kind === "hosting" ? <Server className="size-5" /> : kind === "email" ? <Mail className="size-5" /> : kind === "subscription" ? <CreditCard className="size-5" /> : <KeyRound className="size-5" />}
+              {kind === "account" ? (
+                <Server className="size-5" />
+              ) : kind === "domain" ? (
+                <Globe2 className="size-5" />
+              ) : kind === "hosting" ? (
+                <Server className="size-5" />
+              ) : kind === "email" ? (
+                <Mail className="size-5" />
+              ) : kind === "subscription" ? (
+                <CreditCard className="size-5" />
+              ) : (
+                <KeyRound className="size-5" />
+              )}
             </span>
             <p className="text-sm font-medium text-slate-800 dark:text-slate-50">
-              {kind === "account" ? "No provider accounts added yet" : kind === "domain" ? "No domains added yet" : kind === "hosting" ? "No hosting services added yet" : kind === "email" ? "No email accounts added yet" : kind === "subscription" ? "No subscriptions added yet" : "No API configurations added yet"}
+              {kind === "account"
+                ? "No provider accounts added yet"
+                : kind === "domain"
+                  ? "No domains added yet"
+                  : kind === "hosting"
+                    ? "No hosting services added yet"
+                    : kind === "email"
+                      ? "No email accounts added yet"
+                      : kind === "subscription"
+                        ? "No subscriptions added yet"
+                        : "No API configurations added yet"}
             </p>
             <p className="mt-1 max-w-xs text-xs text-slate-500 dark:text-slate-400">
-              {query ? "No records match the current search or filter." : "Add the first record to start building this workspace view."}
+              {query
+                ? "No records match the current search or filter."
+                : "Add the first record to start building this workspace view."}
             </p>
             <Button className="mt-4" size="sm" onClick={openCreate}>
               <Plus className="size-3.5" />
-              {kind === "account" ? "Add Account" : kind === "domain" ? "Add Domain" : kind === "hosting" ? "Add Hosting" : kind === "email" ? "Add Email Account" : kind === "subscription" ? "Add Subscription" : "Add Configuration"}
+              {kind === "account"
+                ? "Add Account"
+                : kind === "domain"
+                  ? "Add Domain"
+                  : kind === "hosting"
+                    ? "Add Hosting"
+                    : kind === "email"
+                      ? "Add Email Account"
+                      : kind === "subscription"
+                        ? "Add Subscription"
+                        : "Add Configuration"}
             </Button>
           </div>
         ) : kind === "account" && layout === "grid" ? (
@@ -1577,7 +1700,7 @@ export function ResourceManager({
                     </TableCell>
                   ))}
                   <TableCell onClick={(event) => event.stopPropagation()}>
-                              {kind === "api" && canSyncApi(record) && (
+                    {kind === "api" && canSyncApi(record) && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -1671,10 +1794,14 @@ export function ResourceManager({
                     axisLine={false}
                     tickLine={false}
                     tick={{ fill: "#94a3b8", fontSize: 10 }}
-                    tickFormatter={(value: number) => `$${value}`}
+                    tickFormatter={(value: number) =>
+                      formatMoney(value, settings.currency)
+                    }
                   />
                   <Tooltip
-                    formatter={(value) => formatMoney(Number(value))}
+                    formatter={(value) =>
+                      formatMoney(Number(value), settings.currency)
+                    }
                     contentStyle={{
                       borderRadius: 8,
                       border: "1px solid #e2e8f0",
@@ -2030,7 +2157,8 @@ export function ResourceManager({
         )}
         {recordKind === "api" && (
           <p className="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-800">
-            Usage and costs update through live provider sync when API credentials are configured.
+            Usage and costs update through live provider sync when API
+            credentials are configured.
           </p>
         )}
       </div>

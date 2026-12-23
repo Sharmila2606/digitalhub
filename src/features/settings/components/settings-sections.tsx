@@ -107,9 +107,12 @@ export function WorkspaceSettings({ settings, update }: SettingsSectionProps) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {["USD", "CAD", "EUR", "GBP", "AUD"].map((currency) => (
-                <SelectItem key={currency} value={currency}>
-                  {currency}
+              {[
+                { value: "USD", label: "USD ($)" },
+                { value: "INR", label: "INR (₹)" },
+              ].map((currency) => (
+                <SelectItem key={currency.value} value={currency.value}>
+                  {currency.label}
                 </SelectItem>
               ))}
             </SelectContent>

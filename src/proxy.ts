@@ -1,6 +1,23 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+function createLoginRedirect(
+  request: NextRequest,
+  response: NextResponse,
+  mfaRequired = false,
+) {
+  const loginUrl = new URL("/login", request.url);
+  loginUrl.searchParams.set("next", request.nextUrl.pathname);
+  if (mfaRequired) loginUrl.searchParams.set("mfa", "required");
+  const redirect = NextResponse.redirect(loginUrl);
+  response.cookies
+    .getAll()
+    .forEach(({ name, value, ...options }) =>
+      redirect.cookies.set(name, value, options),
+    );
+  return redirect;
+}
+
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey =
@@ -23,11 +40,18 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const isDashboard = request.nextUrl.pathname.startsWith("/dashboard");
   if (isDashboard && !user) {
-    const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", request.nextUrl.pathname);
-    const redirect = NextResponse.redirect(loginUrl);
-    response.cookies.getAll().forEach(({ name, value, ...options }) => redirect.cookies.set(name, value, options));
-    return redirect;
+    return createLoginRedirect(request, response);
+  }
+
+  if (isDashboard && user) {
+    const { data, error } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (
+      error ||
+      (data?.nextLevel === "aal2" && data.currentLevel !== "aal2")
+    ) {
+      return createLoginRedirect(request, response, true);
+    }
   }
 
   return response;

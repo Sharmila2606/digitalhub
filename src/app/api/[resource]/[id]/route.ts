@@ -59,7 +59,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       if (rawKey) {
         apiCredentialWrite = {
           api_key: encryptProviderCredential(rawKey),
-          sync_status: "idle",
+          sync_status: supportsLiveSync ? "idle" : "manual",
         };
       } else if (!supportsLiveSync) {
         apiCredentialWrite = { sync_status: "manual", last_synced_at: null };

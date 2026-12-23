@@ -24,6 +24,16 @@ export const apiConfigurationStatuses = {
   budgetAlert: "Budget alert",
   paused: "Paused",
 } as const;
+const supportedCurrencies = new Set(["USD", "INR"]);
+
+const accountSyncProviders = new Set(["cloudflare", "godaddy"]);
+const apiSyncProviders = new Set([
+  "openrouter",
+  "openai",
+  "chatgpt",
+  "anthropic",
+  "claude",
+]);
 
 const columns: Record<EntityKind, Record<string, string>> = {
   account: {
@@ -60,6 +70,21 @@ export function validateResource(kind: EntityKind, values: Record<string, unknow
     if (values[key] === undefined || values[key] === null || String(values[key]).trim() === "") {
       return `${key} is required.`;
     }
+  }
+  const providerKey = kind === "domain" ? "registrar" : "provider";
+  const provider = values[providerKey];
+  if (typeof provider !== "string" || !provider.trim()) {
+    return `${providerKey} is required.`;
+  }
+  if (provider.trim().length > 60) {
+    return `${providerKey} must be 60 characters or fewer.`;
+  }
+  if (
+    ["domain", "hosting", "subscription"].includes(kind) &&
+    values.currency !== undefined &&
+    !supportedCurrencies.has(String(values.currency))
+  ) {
+    return "currency must be USD or INR.";
   }
   if (
     kind === "api" &&
@@ -135,6 +160,12 @@ export function toDatabaseRow(kind: EntityKind, values: Record<string, unknown>)
     Object.entries(columns[kind])
       .filter(([key]) => values[key] !== undefined)
       .map(([key, column]) => {
+        if (
+          (key === "provider" || key === "registrar") &&
+          typeof values[key] === "string"
+        ) {
+          return [column, values[key].trim()];
+        }
         if (kind === "domain" && key === "autoRenew") {
           return [column, typeof values[key] === "boolean" ? values[key] : null];
         }
@@ -144,6 +175,11 @@ export function toDatabaseRow(kind: EntityKind, values: Record<string, unknown>)
 }
 
 export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>): Entity {
+  const provider = String(row.provider ?? "").toLowerCase();
+  const hasSyncAdapter =
+    kind === "account"
+      ? accountSyncProviders.has(provider)
+      : kind === "api" && apiSyncProviders.has(provider);
   const mapped = Object.fromEntries(
     Object.entries(columns[kind]).map(([key, column]) => {
       const value = row[column];
@@ -162,19 +198,19 @@ export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>):
     ...(kind === "account"
       ? {
           hasCredentials:
-            String(row.provider).toLowerCase() === "cloudflare"
+            provider === "cloudflare"
               ? Boolean(row.api_token)
-              : String(row.provider).toLowerCase() === "godaddy"
+              : provider === "godaddy"
                 ? Boolean(row.api_key && row.api_secret)
                 : false,
           lastSyncedAt: row.last_synced_at ?? "",
-          syncStatus: row.sync_status ?? "manual",
+          syncStatus: hasSyncAdapter ? row.sync_status ?? "manual" : "manual",
         }
       : kind === "api"
         ? {
             hasCredentials: Boolean(row.api_key),
             lastSyncedAt: row.last_synced_at ?? "",
-            syncStatus: row.sync_status ?? "manual",
+            syncStatus: hasSyncAdapter ? row.sync_status ?? "manual" : "manual",
           }
         : {}),
   } as Entity;

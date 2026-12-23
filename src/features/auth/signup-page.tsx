@@ -20,32 +20,20 @@ export default function SignupPage() {
     setError("");
     setLoading(true);
     const supabase = getSupabaseBrowserClient();
-    const { data, error: authError } = await supabase.auth.signUp({
+    const { error: authError } = await supabase.auth.signUp({
       email,
       password,
       options: { data: { display_name: name.trim() } },
     });
-    setLoading(false);
     if (authError) {
+      setLoading(false);
       setError(authError.message);
       return;
     }
-    if (!data.session) {
-      setLoading(true);
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      setLoading(false);
-      if (signInError) {
-        setError(
-          "Account created, but sign-in failed. Check your Supabase Auth settings and try again.",
-        );
-        return;
-      }
-    }
-    toast.success("Account created");
-    router.replace("/dashboard");
+    await supabase.auth.signOut();
+    setLoading(false);
+    toast.success("Account created successfully. Please sign in to continue.");
+    router.replace("/login?created=true");
     router.refresh();
   };
   return (

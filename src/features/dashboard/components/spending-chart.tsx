@@ -19,7 +19,13 @@ import { formatMoney } from "@/lib/utils";
 
 export type SpendingDatum = { category: string; amount: number };
 
-export function SpendingChart({ data }: { data: SpendingDatum[] }) {
+export function SpendingChart({
+  data,
+  currency = "USD",
+}: {
+  data: SpendingDatum[];
+  currency?: string;
+}) {
   return (
     <Card className="min-w-0 shadow-none">
       <CardHeader className="pb-0">
@@ -52,12 +58,15 @@ export function SpendingChart({ data }: { data: SpendingDatum[] }) {
                 axisLine={false}
                 tickLine={false}
                 tick={{ fill: "var(--text-muted)", fontSize: 11 }}
-                tickFormatter={(value: number) => `$${value}`}
+                tickFormatter={(value: number) => formatMoney(value, currency)}
                 domain={[0, (dataMax: number) => Math.ceil(dataMax * 1.25)]}
               />
               <Tooltip
                 cursor={{ fill: "#f8fafc" }}
-                formatter={(value) => [formatMoney(Number(value)), "Monthly"]}
+                formatter={(value) => [
+                  formatMoney(Number(value), currency),
+                  "Monthly",
+                ]}
                 contentStyle={{
                   borderRadius: 8,
                   backgroundColor: "var(--card)",
@@ -77,7 +86,9 @@ export function SpendingChart({ data }: { data: SpendingDatum[] }) {
                   position="top"
                   offset={8}
                   formatter={(value) =>
-                    Number(value) > 0 ? formatMoney(Number(value)) : ""
+                    Number(value) > 0
+                      ? formatMoney(Number(value), currency)
+                      : ""
                   }
                   fill="var(--text-secondary)"
                   fontSize={12}

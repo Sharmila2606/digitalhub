@@ -67,8 +67,11 @@ export async function POST(request: Request, context: RouteContext) {
       const rawKey = typeof resourceValues.apiKey === "string" ? resourceValues.apiKey.trim() : "";
       const provider = String(resourceValues.provider ?? "").toLowerCase();
       const supportsLiveSync = ["openrouter", "openai", "chatgpt", "anthropic", "claude"].includes(provider);
-      apiCredentialWrite = supportsLiveSync && rawKey
-        ? { api_key: encryptProviderCredential(rawKey), sync_status: "idle" }
+      apiCredentialWrite = rawKey
+        ? {
+            api_key: encryptProviderCredential(rawKey),
+            sync_status: supportsLiveSync ? "idle" : "manual",
+          }
         : { sync_status: "manual" };
     } catch {
       return Response.json({ message: "Provider credential encryption is not configured." }, { status: 500 });
