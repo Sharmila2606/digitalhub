@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   ArrowDownUp,
   CalendarDays,
+  Check,
   ChevronRight,
   CircleAlert,
   ExternalLink,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Search,
   Server,
+  Sparkles,
   CreditCard,
   Trash2,
 } from "lucide-react";
@@ -82,7 +84,12 @@ import {
   TabsTrigger,
 } from "@/components/ui/primitives";
 import { ProviderCombobox } from "@/components/ui/provider-combobox";
+import {
+  ConfirmRenewalModal,
+  type RenewalUpdate,
+} from "@/features/resources/components/confirm-renewal-modal";
 import { formatDate, formatMoney, daysUntil } from "@/lib/utils";
+import { formatBillingAmount, monthlyBurn } from "@/lib/billing";
 import { accountsRequests } from "@/features/accounts/api/accounts-requests";
 import { apiRequests } from "@/features/api-management/api/api-requests";
 import { useToday } from "@/lib/use-today";
@@ -101,6 +108,22 @@ type Column = {
   render?: (entity: Entity) => React.ReactNode;
   sort?: string;
 };
+
+type DomainHealth = {
+  dnsResolved: boolean;
+  sslValid: boolean;
+  sslExpiryDate: string | null;
+};
+
+const nowrapColumnKeys = new Set([
+  "cost",
+  "amount",
+  "renewalDate",
+  "activity",
+  "days",
+  "autoRenew",
+  "status",
+]);
 
 function accountName(id: string | boolean | undefined, accounts: Entity[]) {
   return accounts.find((account) => account.id === id)?.name ?? "Unlinked";
@@ -173,11 +196,11 @@ function ProviderMark({ name }: { name: string }) {
 
 function monthlyCost(entity: Entity) {
   const amount = Number(entity.amount ?? entity.cost) || 0;
-  return entity.billingCycle === "Annual"
-    ? amount / 12
-    : entity.billingCycle === "Quarterly"
-      ? amount / 3
-      : amount;
+  return monthlyBurn(amount, entity.billingCycle);
+}
+
+function planBadge(value: string | boolean | undefined) {
+  return value ? <Badge tone="blue">{String(value)}</Badge> : <span>—</span>;
 }
 
 function getColumns(
@@ -192,6 +215,25 @@ function getColumns(
     return [
       { label: "Domain name", key: "name" },
       { label: "Registrar", key: "registrar" },
+      {
+        label: "Current Plan",
+        key: "planName",
+        render: (item) => planBadge(item.planName),
+      },
+      {
+        label: "Billing Cycle",
+        key: "billingCycle",
+        render: (item) => <Badge>{String(item.billingCycle ?? "Yearly")}</Badge>,
+      },
+      {
+        label: "Renewal cost",
+        key: "cost",
+        render: (item) =>
+          formatBillingAmount(
+            String(item.cost ?? 0),
+            String(item.currency ?? defaultCurrency),
+          ),
+      },
       {
         label: "Provider account",
         key: "accountId",
@@ -251,6 +293,11 @@ function getColumns(
     return [
       { label: "Hosting name", key: "name" },
       { label: "Provider", key: "provider" },
+      {
+        label: "Current Plan",
+        key: "planName",
+        render: (item) => planBadge(item.planName),
+      },
       { label: "Type", key: "type" },
       {
         label: "Linked domain",
@@ -263,19 +310,18 @@ function getColumns(
         render: (item) => formatDate(String(item.renewalDate), dateFormat),
       },
       {
-        label: "Cost",
+        label: "Billing Cycle",
+        key: "billingCycle",
+        render: (item) => <Badge>{String(item.billingCycle ?? "Monthly")}</Badge>,
+      },
+      {
+        label: "Renewal cost",
         key: "cost",
-        render: (item) => (
-          <span className="font-medium">
-            {formatMoney(
-              monthlyCost(item),
-              String(item.currency ?? defaultCurrency),
-            )}
-            <span className="ml-1 text-[10px] font-normal text-slate-400">
-              /mo eq.
-            </span>
-          </span>
-        ),
+        render: (item) =>
+          formatBillingAmount(
+            String(item.cost ?? 0),
+            String(item.currency ?? defaultCurrency),
+          ),
       },
       {
         label: "Status",
@@ -303,6 +349,33 @@ function getColumns(
       },
       { label: "Assigned user", key: "assignedUser" },
       {
+        label: "Current Plan",
+        key: "planName",
+        render: (item) => planBadge(item.planName),
+      },
+      {
+        label: "Billing Cycle",
+        key: "billingCycle",
+        render: (item) => <Badge>{String(item.billingCycle ?? "Monthly")}</Badge>,
+      },
+      {
+        label: "Renewal cost",
+        key: "cost",
+        render: (item) =>
+          formatBillingAmount(
+            String(item.cost ?? 0),
+            String(item.currency ?? defaultCurrency),
+          ),
+      },
+      {
+        label: "Renewal date",
+        key: "renewalDate",
+        render: (item) =>
+          item.renewalDate
+            ? formatDate(String(item.renewalDate), dateFormat)
+            : "—",
+      },
+      {
         label: "Status",
         key: "status",
         render: (item) => (
@@ -316,22 +389,24 @@ function getColumns(
     return [
       { label: "Service", key: "name" },
       { label: "Provider", key: "provider" },
-      { label: "Plan", key: "plan" },
-      { label: "Billing cycle", key: "billingCycle" },
       {
-        label: "Monthly equivalent",
+        label: "Current Plan",
+        key: "planName",
+        render: (item) => planBadge(item.planName ?? item.plan),
+      },
+      {
+        label: "Billing Cycle",
+        key: "billingCycle",
+        render: (item) => <Badge>{String(item.billingCycle ?? "Monthly")}</Badge>,
+      },
+      {
+        label: "Renewal cost",
         key: "amount",
-        render: (item) => (
-          <span className="font-medium">
-            {formatMoney(
-              monthlyCost(item),
-              String(item.currency ?? defaultCurrency),
-            )}
-            <span className="ml-1 text-[10px] font-normal text-slate-400">
-              /mo
-            </span>
-          </span>
-        ),
+        render: (item) =>
+          formatBillingAmount(
+            String(item.amount ?? 0),
+            String(item.currency ?? defaultCurrency),
+          ),
       },
       {
         label: "Renewal",
@@ -440,8 +515,12 @@ function initialValues(
       const defaultValue =
         field.key === "currency"
           ? currency
+          : field.key === "cost" && kind === "email"
+            ? "0"
           : field.key === "billingCycle"
-            ? "Monthly"
+            ? kind === "domain"
+              ? "Yearly"
+              : "Monthly"
             : field.key === "status"
               ? kind === "api"
                 ? "Healthy"
@@ -459,7 +538,9 @@ function initialValues(
                       ? typeof edit.renewalDate === "string"
                         ? edit.renewalDate
                         : ""
-                      : today
+                        : kind === "email"
+                          ? ""
+                          : today
                     : field.key === "registeredOn" || field.key === "activity"
                       ? today
                       : field.key === "usage"
@@ -494,6 +575,9 @@ function EntityForm({
   const [values, setValues] = useState<Record<string, string | boolean>>(() =>
     initialValues(kind, data, entity, today, settings.currency),
   );
+  const [domainHealth, setDomainHealth] = useState<DomainHealth | null>(null);
+  const [checkingDomain, setCheckingDomain] = useState(false);
+  const [inspectionError, setInspectionError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [calendarOpen, setCalendarOpen] = useState<string | null>(null);
   const isProviderComboboxField = (field: Field) =>
@@ -552,6 +636,41 @@ function EntityForm({
       : entity.connection === "API" &&
         String(entity.provider).toLowerCase() === providerName),
   );
+  const inspectDomain = async () => {
+    const domain = String(values.name ?? "").trim();
+    if (!domain) {
+      setInspectionError("Enter a domain name first.");
+      return;
+    }
+    setCheckingDomain(true);
+    setInspectionError("");
+    try {
+      const response = await fetch(
+        `/api/domains/inspect?domain=${encodeURIComponent(domain)}`,
+        { cache: "no-store" },
+      );
+      const result = (await response.json()) as DomainHealth & {
+        message?: string;
+        registrar: string | null;
+        registeredOn: string | null;
+        expiryDate: string | null;
+      };
+      if (!response.ok) throw new Error(result.message ?? "Domain check failed.");
+      setValues((current) => ({
+        ...current,
+        ...(result.registrar ? { registrar: result.registrar } : {}),
+        ...(result.registeredOn ? { registeredOn: result.registeredOn } : {}),
+        ...(result.expiryDate ? { renewalDate: result.expiryDate } : {}),
+      }));
+      setDomainHealth(result);
+    } catch (reason) {
+      setInspectionError(
+        reason instanceof Error ? reason.message : "Domain check failed.",
+      );
+    } finally {
+      setCheckingDomain(false);
+    }
+  };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const nextErrors: Record<string, string> = {};
@@ -761,34 +880,73 @@ function EntityForm({
                     </PopoverContent>
                   </Popover>
                 ) : (
-                  <Input
-                    id={`field-${field.key}`}
-                    type={
-                      field.type === "number"
-                        ? "number"
-                        : (field.type ?? "text")
-                    }
-                    min={field.type === "number" ? "0" : undefined}
-                    step={field.type === "number" ? "0.01" : undefined}
-                    value={String(values[field.key] ?? "")}
-                    onChange={(event) =>
-                      setValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                    placeholder={
-                      (field.key === "apiToken" ||
-                        field.key === "apiKey" ||
-                        field.key === "apiSecret") &&
-                      hasSavedMatchingCredentials
-                        ? "Saved securely; leave blank to keep current"
-                        : field.placeholder
-                    }
-                    autoComplete={
-                      field.type === "password" ? "new-password" : undefined
-                    }
-                  />
+                  <>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id={`field-${field.key}`}
+                        type={
+                          field.type === "number"
+                            ? "number"
+                            : (field.type ?? "text")
+                        }
+                        min={field.type === "number" ? "0" : undefined}
+                        step={field.type === "number" ? "0.01" : undefined}
+                        value={String(values[field.key] ?? "")}
+                        onChange={(event) =>
+                          setValues((current) => ({
+                            ...current,
+                            [field.key]: event.target.value,
+                          }))
+                        }
+                        placeholder={
+                          (field.key === "apiToken" ||
+                            field.key === "apiKey" ||
+                            field.key === "apiSecret") &&
+                          hasSavedMatchingCredentials
+                            ? "Saved securely; leave blank to keep current"
+                            : field.placeholder
+                        }
+                        autoComplete={
+                          field.type === "password" ? "new-password" : undefined
+                        }
+                      />
+                      {kind === "domain" && field.key === "name" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 shrink-0 px-3"
+                          disabled={checkingDomain}
+                          onClick={() => void inspectDomain()}
+                        >
+                          <Sparkles className="size-3.5" />
+                          {checkingDomain ? "Checking..." : "Auto-fill & Check"}
+                        </Button>
+                      )}
+                    </div>
+                    {kind === "domain" && field.key === "name" && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        {domainHealth && (
+                          <Badge
+                            tone={
+                              domainHealth.dnsResolved && domainHealth.sslValid
+                                ? "success"
+                                : "warning"
+                            }
+                          >
+                            {domainHealth.dnsResolved && domainHealth.sslValid
+                              ? "DNS Active · SSL Valid"
+                              : "Unreachable / No SSL"}
+                          </Badge>
+                        )}
+                        {inspectionError && (
+                          <span className="text-xs text-red-600">
+                            {inspectionError}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
                 {kind === "api" && field.key === "apiKey" && (
                   <p className="mt-1 text-[11px] text-slate-500">
@@ -907,6 +1065,7 @@ export function ResourceManager({
   }, [initialCreate]);
   const [editing, setEditing] = useState<Entity | undefined>();
   const [selected, setSelected] = useState<Entity | undefined>();
+  const [renewalTarget, setRenewalTarget] = useState<Entity | undefined>();
   const [deleting, setDeleting] = useState<Entity | undefined>();
   const [syncingAccountIds, setSyncingAccountIds] = useState<Set<string>>(
     () => new Set(),
@@ -916,6 +1075,12 @@ export function ResourceManager({
     () => new Set(),
   );
   const [syncingAllApis, setSyncingAllApis] = useState(false);
+  const [domainHealth, setDomainHealth] = useState<Record<string, DomainHealth>>(
+    {},
+  );
+  const [checkingDomainIds, setCheckingDomainIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const columns = useMemo(
     () =>
       getColumns(
@@ -944,6 +1109,54 @@ export function ResourceManager({
   ];
   const syncableAccounts = data.account.filter(canSyncAccount);
   const syncableApis = data.api.filter(canSyncApi);
+  const checkDomainHealth = async (domain: Entity) => {
+    const id = String(domain.id);
+    setCheckingDomainIds((current) => new Set(current).add(id));
+    try {
+      const response = await fetch(
+        `/api/domains/inspect?domain=${encodeURIComponent(String(domain.name))}`,
+        { cache: "no-store" },
+      );
+      const result = (await response.json()) as DomainHealth & {
+        message?: string;
+      };
+      if (!response.ok) throw new Error(result.message ?? "Domain check failed.");
+      setDomainHealth((current) => ({ ...current, [id]: result }));
+    } catch (reason) {
+      toast.error(`Could not check ${String(domain.name)}`, {
+        description:
+          reason instanceof Error ? reason.message : "Please try again.",
+      });
+    } finally {
+      setCheckingDomainIds((current) => {
+        const next = new Set(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
+  const confirmRenewal = async (entity: Entity, values: RenewalUpdate) => {
+    const costKey = kind === "subscription" ? "amount" : "cost";
+    await updateEntity(kind, entity.id, {
+      renewalDate: values.renewalDate,
+      [costKey]: values.renewalCost,
+      planName: values.planName,
+      billingCycle: values.billingCycle,
+      lastAlertSentAt: "",
+    });
+    const dateLabel = new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "2-digit",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${values.renewalDate}T00:00:00Z`));
+    toast.success(
+      `Renewed! Next cycle set to ${dateLabel} (${formatBillingAmount(
+        values.renewalCost,
+        String(entity.currency ?? settings.currency),
+      )})`,
+    );
+  };
   const syncAccount = async (account: Entity, reloadAfterSync = true) => {
     const accountId = String(account.id);
     setSyncingAccountIds((current) => new Set(current).add(accountId));
@@ -1671,9 +1884,14 @@ export function ResourceManager({
             <TableHeader>
               <TableRow>
                 {columns.map((column) => (
-                  <TableHead key={column.key}>{column.label}</TableHead>
+                  <TableHead
+                    key={column.key}
+                    className={nowrapColumnKeys.has(column.key) ? "whitespace-nowrap" : ""}
+                  >
+                    {column.label}
+                  </TableHead>
                 ))}
-                <TableHead className="w-12" />
+                <TableHead className="w-64 whitespace-nowrap text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1687,11 +1905,14 @@ export function ResourceManager({
                     <TableCell
                       key={column.key}
                       className={
-                        column.key === "name" ||
-                        column.key === "address" ||
-                        column.key === "project"
-                          ? "font-medium text-slate-900 dark:text-slate-50"
-                          : ""
+                        [
+                          column.key === "name" ||
+                          column.key === "address" ||
+                          column.key === "project"
+                            ? "font-medium text-slate-900 dark:text-slate-50"
+                            : "",
+                          nowrapColumnKeys.has(column.key) ? "whitespace-nowrap" : "",
+                        ].join(" ")
                       }
                     >
                       {column.render
@@ -1699,64 +1920,116 @@ export function ResourceManager({
                         : String(record[column.key] ?? "—")}
                     </TableCell>
                   ))}
-                  <TableCell onClick={(event) => event.stopPropagation()}>
-                    {kind === "api" && canSyncApi(record) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mr-2 h-8 px-2"
-                        disabled={syncingApiIds.has(String(record.id))}
-                        onClick={() => void syncApi(record)}
-                      >
-                        <RefreshCw
-                          className={`size-3.5 ${syncingApiIds.has(String(record.id)) ? "animate-spin" : ""}`}
-                        />
-                        Sync Usage
-                      </Button>
-                    )}
-                    {kind === "account" && canSyncAccount(record) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mr-2 h-8 px-2"
-                        disabled={syncingAccountIds.has(String(record.id))}
-                        onClick={() => void syncAccount(record)}
-                      >
-                        <RefreshCw
-                          className={`size-3.5 ${syncingAccountIds.has(String(record.id)) ? "animate-spin" : ""}`}
-                        />
-                        Sync Now
-                      </Button>
-                    )}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                  <TableCell
+                    className="whitespace-nowrap"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                      {["domain", "hosting", "email", "subscription"].includes(
+                        kind,
+                      ) && (
                         <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-8"
-                          aria-label="Record actions"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => setRenewalTarget(record)}
                         >
-                          <MoreHorizontal className="size-4" />
+                          <Check className="size-3.5" />
+                          Renew
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        <DropdownMenuItem onSelect={() => setSelected(record)}>
-                          <Eye className="mr-2 size-3.5" />
-                          View details
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => openEdit(record)}>
-                          <Pencil className="mr-2 size-3.5" />
-                          Edit
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          className="text-red-600 focus:text-red-700"
-                          onSelect={() => setDeleting(record)}
+                      )}
+                      {kind === "domain" && (
+                        <div className="inline-flex items-center gap-1.5">
+                          {domainHealth[String(record.id)] && (
+                            <Badge
+                              tone={
+                                domainHealth[String(record.id)].dnsResolved &&
+                                domainHealth[String(record.id)].sslValid
+                                  ? "success"
+                                  : "warning"
+                              }
+                            >
+                              {domainHealth[String(record.id)].dnsResolved &&
+                              domainHealth[String(record.id)].sslValid
+                                ? "DNS · SSL OK"
+                                : "No SSL"}
+                            </Badge>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8 p-0"
+                            title="Check DNS & SSL health"
+                            aria-label="Check DNS and SSL health"
+                            disabled={checkingDomainIds.has(String(record.id))}
+                            onClick={() => void checkDomainHealth(record)}
+                          >
+                            <Globe2
+                              className={`size-3.5 ${checkingDomainIds.has(String(record.id)) ? "animate-pulse" : ""}`}
+                            />
+                          </Button>
+                        </div>
+                      )}
+                      {kind === "api" && canSyncApi(record) && (
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="h-8 w-8 p-0"
+                          title="Sync usage"
+                          aria-label="Sync usage"
+                          disabled={syncingApiIds.has(String(record.id))}
+                          onClick={() => void syncApi(record)}
                         >
-                          <Trash2 className="mr-2 size-3.5" />
-                          Delete
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                          <RefreshCw
+                            className={`size-3.5 ${syncingApiIds.has(String(record.id)) ? "animate-spin" : ""}`}
+                          />
+                        </Button>
+                      )}
+                      {kind === "account" && canSyncAccount(record) && (
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="h-8 w-8 p-0"
+                          title="Sync account"
+                          aria-label="Sync account"
+                          disabled={syncingAccountIds.has(String(record.id))}
+                          onClick={() => void syncAccount(record)}
+                        >
+                          <RefreshCw
+                            className={`size-3.5 ${syncingAccountIds.has(String(record.id)) ? "animate-spin" : ""}`}
+                          />
+                        </Button>
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 p-0"
+                            aria-label="Record actions"
+                          >
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent>
+                          <DropdownMenuItem onSelect={() => setSelected(record)}>
+                            <Eye className="mr-2 size-3.5" />
+                            View details
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => openEdit(record)}>
+                            <Pencil className="mr-2 size-3.5" />
+                            Edit
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            className="text-red-600 focus:text-red-700"
+                            onSelect={() => setDeleting(record)}
+                          >
+                            <Trash2 className="mr-2 size-3.5" />
+                            Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -1866,6 +2139,17 @@ export function ResourceManager({
           />
         </DialogContent>
       </Dialog>
+      {renewalTarget &&
+        ["domain", "hosting", "email", "subscription"].includes(kind) && (
+          <ConfirmRenewalModal
+            key={renewalTarget.id}
+            entity={renewalTarget}
+            kind={kind as "domain" | "hosting" | "email" | "subscription"}
+            open
+            onOpenChange={(open) => !open && setRenewalTarget(undefined)}
+            onConfirm={(values) => confirmRenewal(renewalTarget, values)}
+          />
+        )}
       <Dialog
         open={Boolean(selected)}
         onOpenChange={(open: boolean) => !open && setSelected(undefined)}

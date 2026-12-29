@@ -17,6 +17,7 @@ export type SettingsState = {
   warningThreshold: string;
   dateFormat: string;
   darkTheme: boolean;
+  emailAlertsEnabled: boolean;
   renewalNotifications: boolean;
   statusNotifications: boolean;
 };

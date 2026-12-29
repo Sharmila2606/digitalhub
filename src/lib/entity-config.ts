@@ -1,5 +1,6 @@
 import type { EntityKind, WorkspaceData } from "@/types";
 import { apiConfigurationStatuses } from "@/lib/resource-db";
+import { billingCycles } from "@/lib/billing";
 
 export type Field = { key: string; label: string; type?: "text" | "email" | "date" | "number" | "select" | "textarea" | "switch" | "password"; required?: boolean; options?: string[]; dynamic?: "accounts" | "domains"; placeholder?: string };
 
@@ -36,10 +37,12 @@ export function getFields(kind: EntityKind, data: WorkspaceData): Field[] {
       { key: "name", label: "Domain name", required: true, placeholder: "example.com" },
       { key: "registrar", label: "Registrar", type: "select", required: true, options: ["GoDaddy", "Namecheap", "Hostinger", "Cloudflare"] },
       { key: "accountId", label: "Provider account", type: "select", dynamic: "accounts", required: true },
+      { key: "planName", label: "Plan name", placeholder: "e.g. Plus, Pro, Business" },
+      { key: "billingCycle", label: "Billing cycle", type: "select", options: [...billingCycles] },
       { key: "registeredOn", label: "Registration date", type: "date", required: true },
       { key: "renewalDate", label: "Expiry date", type: "date" },
       { key: "autoRenew", label: "Auto renew", type: "switch" },
-      { key: "cost", label: "Annual cost", type: "number", required: true, placeholder: "19.99" },
+      { key: "cost", label: "Renewal cost", type: "number", required: true, placeholder: "19.99" },
       { key: "currency", label: "Currency", type: "select", options: ["USD", "INR"] },
       { key: "notes", label: "Notes", type: "textarea" },
     ],
@@ -49,7 +52,8 @@ export function getFields(kind: EntityKind, data: WorkspaceData): Field[] {
       { key: "accountId", label: "Provider account", type: "select", dynamic: "accounts" },
       { key: "type", label: "Hosting type", type: "select", required: true, options: ["Shared Hosting", "VPS", "Cloud Hosting", "Dedicated Hosting"] },
       { key: "domainId", label: "Linked domain", type: "select", dynamic: "domains" },
-      { key: "billingCycle", label: "Billing cycle", type: "select", options: ["Monthly", "Quarterly", "Annual"] },
+      { key: "planName", label: "Plan name", placeholder: "e.g. Plus, Pro, Business" },
+      { key: "billingCycle", label: "Billing cycle", type: "select", options: [...billingCycles] },
       { key: "cost", label: "Cost per billing cycle", type: "number", required: true },
       { key: "currency", label: "Currency", type: "select", options: ["USD", "INR"] },
       { key: "renewalDate", label: "Renewal date", type: "date", required: true },
@@ -62,16 +66,21 @@ export function getFields(kind: EntityKind, data: WorkspaceData): Field[] {
       { key: "accountId", label: "Provider account", type: "select", dynamic: "accounts" },
       { key: "domainId", label: "Linked domain", type: "select", dynamic: "domains" },
       { key: "assignedUser", label: "Assigned user", required: true, placeholder: "Name or team" },
+      { key: "planName", label: "Plan name", placeholder: "e.g. Plus, Pro, Business" },
+      { key: "billingCycle", label: "Billing cycle", type: "select", options: [...billingCycles] },
+      { key: "renewalDate", label: "Renewal date", type: "date" },
+      { key: "cost", label: "Cost per billing cycle", type: "number" },
+      { key: "currency", label: "Currency", type: "select", options: ["USD", "INR"] },
       { key: "status", label: "Status", type: "select", options: commonStatus },
       { key: "notes", label: "Notes", type: "textarea" },
     ],
     subscription: [
       { key: "name", label: "Service name", required: true, placeholder: "e.g. Claude" },
       { key: "provider", label: "Provider", required: true, placeholder: "e.g. Anthropic" },
-      { key: "plan", label: "Plan", required: true, placeholder: "Pro" },
+      { key: "planName", label: "Plan name", required: true, placeholder: "e.g. Plus, Pro, Business" },
       { key: "accountId", label: "Linked provider account", type: "select", dynamic: "accounts" },
-      { key: "billingCycle", label: "Billing cycle", type: "select", options: ["Monthly", "Annual"] },
-      { key: "amount", label: "Amount per billing cycle", type: "number", required: true },
+      { key: "billingCycle", label: "Billing cycle", type: "select", options: [...billingCycles] },
+      { key: "amount", label: "Cost per billing cycle", type: "number", required: true },
       { key: "currency", label: "Currency", type: "select", options: ["USD", "INR"] },
       { key: "renewalDate", label: "Renewal date", type: "date", required: true },
       { key: "billingEmail", label: "Billing email", type: "email" },

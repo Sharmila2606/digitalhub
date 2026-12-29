@@ -27,6 +27,17 @@ export function PreferencesTab({ settings, update, footer }: PreferencesTabProps
         </div>
         <div className="divide-y divide-slate-100 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
           <div className="flex items-center justify-between gap-4 p-4">
+            <div>
+              <p className="text-sm font-medium text-slate-800">Email renewal alerts</p>
+              <p className="text-xs text-slate-500">Send a daily summary of upcoming renewals.</p>
+            </div>
+            <Switch
+              checked={settings.emailAlertsEnabled}
+              onCheckedChange={(checked) => update("emailAlertsEnabled", checked)}
+              aria-label="Enable email renewal alerts"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 p-4">
             <div><p className="text-sm font-medium text-slate-800">Renewal reminders</p><p className="text-xs text-slate-500">Notify before services renew.</p></div>
             <Switch checked={settings.renewalNotifications} onCheckedChange={(checked) => update("renewalNotifications", checked)} aria-label="Enable renewal reminders" />
           </div>

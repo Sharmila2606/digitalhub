@@ -8,6 +8,17 @@ import {
 
 export type ProviderCount = { provider: string; count: number };
 
+function providerBadgeTone(provider: string) {
+  const name = provider.toLowerCase().trim();
+  if (name.includes("godaddy") || name.includes("cloudflare"))
+    return "bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300";
+  if (["hostinger", "vercel", "aws"].some((item) => name.includes(item)))
+    return "bg-purple-100 text-purple-700 dark:bg-purple-950/70 dark:text-purple-300";
+  if (["zoho", "google"].some((item) => name.includes(item)))
+    return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300";
+  return "bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300";
+}
+
 export function ProviderSummary({ providers }: { providers: ProviderCount[] }) {
   return (
     <Card className="shadow-none">
@@ -32,7 +43,9 @@ export function ProviderSummary({ providers }: { providers: ProviderCount[] }) {
             className="rounded-md border border-slate-100 p-3"
           >
             <div className="flex items-center justify-between">
-              <span className="flex size-7 items-center justify-center rounded-md bg-slate-100 text-[10px] font-semibold text-slate-600">
+              <span
+                className={`flex h-9 w-9 items-center justify-center rounded-lg text-xs font-semibold ${providerBadgeTone(provider)}`}
+              >
                 {provider.slice(0, 2).toUpperCase()}
               </span>
               <span className="text-xs text-slate-400">{count}</span>

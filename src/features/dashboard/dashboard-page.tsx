@@ -27,6 +27,7 @@ import {
   Skeleton,
 } from "@/components/ui/primitives";
 import { formatMoney, daysUntil } from "@/lib/utils";
+import { monthlyBurn } from "@/lib/billing";
 import { useToday } from "@/lib/use-today";
 import {
   DashboardMetrics,
@@ -134,7 +135,7 @@ export default function DashboardPage() {
     )
     .reduce(
       (sum, item) =>
-        sum + Number(item.amount) / (item.billingCycle === "Annual" ? 12 : 1),
+        sum + monthlyBurn(String(item.amount), item.billingCycle),
       0,
     );
   const hostingMonthly = data.hosting
@@ -145,13 +146,17 @@ export default function DashboardPage() {
     )
     .reduce(
       (sum, item) =>
-        sum +
-        Number(item.cost) /
-          (item.billingCycle === "Annual"
-            ? 12
-            : item.billingCycle === "Quarterly"
-              ? 3
-              : 1),
+        sum + monthlyBurn(String(item.cost), item.billingCycle),
+      0,
+    );
+  const emailMonthly = data.email
+    .filter(
+      (item) =>
+        String(item.status ?? "Active") === "Active" &&
+        String(item.currency ?? settings.currency) === settings.currency,
+    )
+    .reduce(
+      (sum, item) => sum + monthlyBurn(String(item.cost ?? 0), item.billingCycle),
       0,
     );
   const apiMonthly = data.api.reduce(
@@ -160,12 +165,16 @@ export default function DashboardPage() {
   );
   const domainMonthly = data.domain
     .filter((item) => String(item.currency ?? "USD") === settings.currency)
-    .reduce((sum, item) => sum + Number(item.cost) / 12, 0);
+    .reduce(
+      (sum, item) => sum + monthlyBurn(String(item.cost), item.billingCycle ?? "Yearly"),
+      0,
+    );
   const monthlySpend =
-    subscriptionMonthly + hostingMonthly + apiMonthly + domainMonthly;
+    subscriptionMonthly + hostingMonthly + emailMonthly + apiMonthly + domainMonthly;
   const chartData: SpendingDatum[] = [
     { category: "Domains", amount: Math.round(domainMonthly * 100) / 100 },
     { category: "Hosting", amount: Math.round(hostingMonthly * 100) / 100 },
+    { category: "Email", amount: Math.round(emailMonthly * 100) / 100 },
     {
       category: "Subscriptions",
       amount: Math.round(subscriptionMonthly * 100) / 100,
@@ -195,16 +204,26 @@ export default function DashboardPage() {
         .slice(0, 6),
     [data, today],
   );
-  const providerCounts = ["GoDaddy", "Hostinger", "Zoho Mail", "OpenAI"].map(
-    (provider) => ({
-      provider,
-      count: Object.values(data)
-        .flat()
-        .filter(
-          (item) => item.provider === provider || item.registrar === provider,
-        ).length,
-    }),
-  );
+  const providerCountMap = new Map<
+    string,
+    { provider: string; count: number }
+  >();
+  for (const item of Object.values(data).flat()) {
+    const provider = String(item.provider ?? item.registrar ?? "").trim();
+    if (!provider) continue;
+    const existing = providerCountMap.get(provider.toLowerCase());
+    if (existing) {
+      existing.count += 1;
+    } else {
+      providerCountMap.set(provider.toLowerCase(), { provider, count: 1 });
+    }
+  }
+  const providerCounts = providerCountMap.size
+    ? [...providerCountMap.values()].sort((a, b) => b.count - a.count)
+    : ["GoDaddy", "Hostinger", "Zoho Mail", "OpenAI"].map((provider) => ({
+        provider,
+        count: 0,
+      }));
   const metrics: DashboardMetric[] = [
     {
       label: "Provider accounts",
@@ -243,7 +262,7 @@ export default function DashboardPage() {
       tone: "amber",
     },
     {
-      label: "Monthly spending",
+      label: "True Monthly Burn",
       value: formatMoney(monthlySpend, settings.currency),
       note: "Estimated monthly spend",
       icon: Wallet,

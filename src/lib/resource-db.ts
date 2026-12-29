@@ -1,5 +1,6 @@
 import type { Entity, EntityKind } from "@/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizeBillingCycle } from "@/lib/billing";
 
 export const resourceTables: Record<EntityKind, string> = {
   account: "provider_accounts",
@@ -40,16 +41,16 @@ const columns: Record<EntityKind, Record<string, string>> = {
     provider: "provider", name: "name", email: "email", category: "category", notes: "notes", connection: "connection_type",
   },
   domain: {
-    name: "name", registrar: "registrar", accountId: "account_id", registeredOn: "registered_on", renewalDate: "expiry_date", autoRenew: "auto_renew", providerStatus: "provider_status", cost: "annual_cost", currency: "currency", notes: "notes",
+    name: "name", registrar: "registrar", accountId: "account_id", registeredOn: "registered_on", renewalDate: "expiry_date", autoRenew: "auto_renew", providerStatus: "provider_status", planName: "plan_name", billingCycle: "billing_cycle", cost: "annual_cost", currency: "currency", lastAlertSentAt: "last_alert_sent_at", notes: "notes",
   },
   hosting: {
-    name: "name", provider: "provider", accountId: "account_id", type: "hosting_type", domainId: "domain_id", billingCycle: "billing_cycle", cost: "cost", currency: "currency", renewalDate: "renewal_date", status: "status", notes: "notes",
+    name: "name", provider: "provider", accountId: "account_id", type: "hosting_type", domainId: "domain_id", planName: "plan_name", billingCycle: "billing_cycle", cost: "cost", currency: "currency", renewalDate: "renewal_date", lastAlertSentAt: "last_alert_sent_at", status: "status", notes: "notes",
   },
   email: {
-    address: "address", provider: "provider", accountId: "account_id", domainId: "domain_id", assignedUser: "assigned_user", status: "status", notes: "notes",
+    address: "address", provider: "provider", accountId: "account_id", domainId: "domain_id", assignedUser: "assigned_user", planName: "plan_name", billingCycle: "billing_cycle", cost: "cost", currency: "currency", renewalDate: "renewal_date", lastAlertSentAt: "last_alert_sent_at", status: "status", notes: "notes",
   },
   subscription: {
-    name: "name", provider: "provider", plan: "plan", accountId: "account_id", billingCycle: "billing_cycle", amount: "amount", currency: "currency", renewalDate: "renewal_date", billingEmail: "billing_email", status: "status",
+    name: "name", provider: "provider", plan: "plan", planName: "plan_name", accountId: "account_id", billingCycle: "billing_cycle", amount: "amount", currency: "currency", renewalDate: "renewal_date", lastAlertSentAt: "last_alert_sent_at", billingEmail: "billing_email", status: "status",
   },
   api: {
     provider: "provider", project: "project", identifier: "identifier", usage: "usage", cost: "cost", budget: "budget", activity: "activity", status: "status",
@@ -61,7 +62,7 @@ const requiredFields: Record<EntityKind, string[]> = {
   domain: ["name", "registrar", "accountId", "registeredOn", "cost"],
   hosting: ["name", "provider", "type", "cost"],
   email: ["address", "provider", "assignedUser"],
-  subscription: ["name", "provider", "plan", "amount", "renewalDate"],
+  subscription: ["name", "provider", "planName", "amount", "renewalDate"],
   api: ["provider", "project", "cost", "budget"],
 };
 
@@ -70,6 +71,13 @@ export function validateResource(kind: EntityKind, values: Record<string, unknow
     if (values[key] === undefined || values[key] === null || String(values[key]).trim() === "") {
       return `${key} is required.`;
     }
+  }
+  if (
+    values.planName !== undefined &&
+    values.planName !== null &&
+    /^\d+$/.test(String(values.planName).trim())
+  ) {
+    return "Plan name should be a plan label like Plus or Pro, not a number.";
   }
   const providerKey = kind === "domain" ? "registrar" : "provider";
   const provider = values[providerKey];
@@ -80,11 +88,19 @@ export function validateResource(kind: EntityKind, values: Record<string, unknow
     return `${providerKey} must be 60 characters or fewer.`;
   }
   if (
-    ["domain", "hosting", "subscription"].includes(kind) &&
+    ["domain", "hosting", "email", "subscription"].includes(kind) &&
     values.currency !== undefined &&
     !supportedCurrencies.has(String(values.currency))
   ) {
     return "currency must be USD or INR.";
+  }
+  if (
+    values.billingCycle !== undefined &&
+    !["weekly", "monthly", "yearly", "annual"].includes(
+      String(values.billingCycle).trim().toLowerCase(),
+    )
+  ) {
+    return "billingCycle must be Weekly, Monthly, or Yearly.";
   }
   if (
     kind === "api" &&
@@ -156,7 +172,7 @@ export async function validateResourceReferences(
 }
 
 export function toDatabaseRow(kind: EntityKind, values: Record<string, unknown>) {
-  return Object.fromEntries(
+  const row = Object.fromEntries(
     Object.entries(columns[kind])
       .filter(([key]) => values[key] !== undefined)
       .map(([key, column]) => {
@@ -166,12 +182,19 @@ export function toDatabaseRow(kind: EntityKind, values: Record<string, unknown>)
         ) {
           return [column, values[key].trim()];
         }
+        if (key === "billingCycle") {
+          return [column, normalizeBillingCycle(values[key])];
+        }
         if (kind === "domain" && key === "autoRenew") {
           return [column, typeof values[key] === "boolean" ? values[key] : null];
         }
         return [column, values[key] === "" ? null : values[key]];
       }),
   );
+  if (kind === "subscription" && row.plan_name !== undefined && row.plan === undefined) {
+    row.plan = row.plan_name;
+  }
+  return row;
 }
 
 export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>): Entity {
@@ -182,10 +205,14 @@ export function fromDatabaseRow(kind: EntityKind, row: Record<string, unknown>):
       : kind === "api" && apiSyncProviders.has(provider);
   const mapped = Object.fromEntries(
     Object.entries(columns[kind]).map(([key, column]) => {
-      const value = row[column];
+      const value = key === "planName"
+        ? row.plan_name ?? (kind === "subscription" ? row.plan : undefined)
+        : row[column];
       return [
         key,
-        typeof value === "number"
+        key === "billingCycle" && value != null
+          ? normalizeBillingCycle(value)
+          : typeof value === "number"
           ? String(value)
           : value,
       ];

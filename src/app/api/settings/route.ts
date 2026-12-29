@@ -4,7 +4,7 @@ import type { SettingsState } from "@/types";
 const allowedCurrencies = new Set(["USD", "INR"]);
 const allowedDateFormats = new Set(["MMM d, yyyy", "MM/dd/yyyy", "dd/MM/yyyy", "yyyy-MM-dd"]);
 const settingsColumns = "workspace_name, default_currency, warning_threshold, date_format, dark_theme";
-const notificationColumns = "renewal_notifications, status_notifications";
+const notificationColumns = "renewal_notifications, status_notifications, email_alerts_enabled";
 
 export async function GET() {
   const { supabase, user } = await getAuthenticatedSupabase();
@@ -67,6 +67,7 @@ export async function GET() {
     warningThreshold: String(settings.warning_threshold ?? 30),
     dateFormat: settings.date_format || "MMM d, yyyy",
     darkTheme: settings.dark_theme === true,
+    emailAlertsEnabled: optionalSettings?.email_alerts_enabled !== false,
     renewalNotifications: optionalSettings?.renewal_notifications !== false,
     statusNotifications: optionalSettings?.status_notifications !== false,
   });
@@ -116,6 +117,7 @@ export async function PUT(request: Request) {
     .update({
       renewal_notifications: Boolean(settings.renewalNotifications),
       status_notifications: Boolean(settings.statusNotifications),
+      email_alerts_enabled: settings.emailAlertsEnabled !== false,
     })
     .eq("owner_id", user.id);
 
@@ -127,6 +129,7 @@ export async function PUT(request: Request) {
     warningThreshold: String(data.warning_threshold ?? 30),
     dateFormat: data.date_format || "MMM d, yyyy",
     darkTheme: data.dark_theme === true,
+    emailAlertsEnabled: settings.emailAlertsEnabled !== false,
     renewalNotifications: Boolean(settings.renewalNotifications),
     statusNotifications: Boolean(settings.statusNotifications),
   });
