@@ -26,6 +26,7 @@ export function SpendingChart({
   data: SpendingDatum[];
   currency?: string;
 }) {
+  const currencySymbol = currency === "INR" ? "₹" : "$";
   return (
     <Card className="min-w-0 shadow-none">
       <CardHeader className="pb-0">
@@ -33,7 +34,7 @@ export function SpendingChart({
           <CardTitle>Spending overview</CardTitle>
           <span className="flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
             <Calendar className="size-3.5" />
-            Monthly
+            Normalized in {currency} ({currencySymbol})
           </span>
         </div>
         <p className="text-xs text-slate-500">

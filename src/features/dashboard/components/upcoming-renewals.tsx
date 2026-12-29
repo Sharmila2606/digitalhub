@@ -14,6 +14,8 @@ import {
   TableRow,
 } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/utils";
+import { formatBillingAmount } from "@/lib/billing";
+import { convertCurrency, type FxCurrency } from "@/lib/fx-rates";
 import type { EntityKind } from "@/types";
 
 export type RenewalRow = {
@@ -24,16 +26,22 @@ export type RenewalRow = {
   providerName: string;
   renewalDate: string;
   days: number;
+  amount: number;
+  currency: FxCurrency;
 };
 
 export function UpcomingRenewals({
   items,
   threshold,
   dateFormat,
+  targetCurrency,
+  usdToInr,
 }: {
   items: RenewalRow[];
   threshold: number;
   dateFormat: string;
+  targetCurrency: FxCurrency;
+  usdToInr: number;
 }) {
   return (
     <Card className="min-w-0 overflow-hidden shadow-none">
@@ -58,6 +66,7 @@ export function UpcomingRenewals({
               <TableHead>Service</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Provider</TableHead>
+              <TableHead>Amount</TableHead>
               <TableHead>Renewal date</TableHead>
               <TableHead>Days left</TableHead>
               <TableHead>Status</TableHead>
@@ -72,6 +81,22 @@ export function UpcomingRenewals({
                   </TableCell>
                   <TableCell>{item.category}</TableCell>
                   <TableCell>{item.providerName}</TableCell>
+                  <TableCell className="whitespace-nowrap">
+                    {formatBillingAmount(item.amount, item.currency)}
+                    {item.currency !== targetCurrency && (
+                      <span className="ml-1 text-xs text-slate-400">
+                        (≈ {formatBillingAmount(
+                          convertCurrency(
+                            item.amount,
+                            item.currency,
+                            targetCurrency,
+                            usdToInr,
+                          ),
+                          targetCurrency,
+                        )})
+                      </span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {formatDate(item.renewalDate, dateFormat)}
                   </TableCell>
@@ -112,7 +137,7 @@ export function UpcomingRenewals({
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={6}
+                  colSpan={7}
                   className="py-10 text-center text-slate-500"
                 >
                   No renewals in the next 90 days.

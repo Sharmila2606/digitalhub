@@ -6,6 +6,8 @@ export type DashboardMetric = {
   label: string;
   value: string | number;
   note: string;
+  badge?: string;
+  caption?: string;
   icon: LucideIcon;
   tone: "blue" | "cyan" | "violet" | "green" | "amber" | "slate";
 };
@@ -22,7 +24,7 @@ const toneClasses = {
 export function DashboardMetrics({ metrics }: { metrics: DashboardMetric[] }) {
   return (
     <section className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-      {metrics.map(({ label, value, note, icon: Icon, tone }) => (
+      {metrics.map(({ label, value, note, badge, caption, icon: Icon, tone }) => (
         <Card key={label} className="shadow-none">
           <CardContent className="p-5">
             <div className="flex items-center justify-between">
@@ -37,7 +39,14 @@ export function DashboardMetrics({ metrics }: { metrics: DashboardMetric[] }) {
             <p className="mt-1 text-[23px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
               {value}
             </p>
-            <p className="mt-1 truncate text-xs text-slate-400">{note}</p>
+            {badge && (
+              <span className="mt-1 inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                {badge}
+              </span>
+            )}
+            <p className="mt-1 truncate text-xs text-slate-400">
+              {caption ?? note}
+            </p>
           </CardContent>
         </Card>
       ))}

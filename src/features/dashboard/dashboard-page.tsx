@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/primitives";
 import { formatMoney, daysUntil } from "@/lib/utils";
 import { monthlyBurn } from "@/lib/billing";
+import { convertCurrency, type FxCurrency } from "@/lib/fx-rates";
 import { useToday } from "@/lib/use-today";
 import {
   DashboardMetrics,
@@ -57,6 +58,16 @@ const quickActions: QuickAction[] = [
   { label: "Subscription", kind: "subscription" },
 ];
 
+type FxRateState = {
+  usdToInr: number;
+  updatedAt: string;
+  isFallback: boolean;
+};
+
+function fxCurrency(value: unknown): FxCurrency {
+  return String(value ?? "USD").toUpperCase() === "INR" ? "INR" : "USD";
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const { data, settings, loading, loadErrors, reload } = useWorkspace();
@@ -64,6 +75,29 @@ export default function DashboardPage() {
   const renewalThreshold = Number(settings.warningThreshold) || 30;
   const [dialogKind, setDialogKind] = useState<EntityKind | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [fxRate, setFxRate] = useState<FxRateState>({
+    usdToInr: 85,
+    updatedAt: "",
+    isFallback: true,
+  });
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/fx-rate")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("FX rate request failed.");
+        return (await response.json()) as FxRateState;
+      })
+      .then((rate) => {
+        if (active) setFxRate(rate);
+      })
+      .catch(() => {
+        if (active) setFxRate({ usdToInr: 85, updatedAt: "", isFallback: true });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const syncAll = async () => {
     if (syncing) return;
@@ -127,46 +161,51 @@ export default function DashboardPage() {
     router.push(href[kind]);
   };
 
+  const targetCurrency = fxCurrency(settings.currency);
+  const convertExpense = (amount: number, currency: unknown = "USD") =>
+    convertCurrency(amount, fxCurrency(currency), targetCurrency, fxRate.usdToInr);
   const subscriptionMonthly = data.subscription
     .filter(
-      (item) =>
-        item.status === "Active" &&
-        String(item.currency ?? "USD") === settings.currency,
+      (item) => item.status === "Active",
     )
     .reduce(
       (sum, item) =>
-        sum + monthlyBurn(String(item.amount), item.billingCycle),
+        sum + convertExpense(
+          monthlyBurn(String(item.amount), item.billingCycle),
+          item.currency,
+        ),
       0,
     );
   const hostingMonthly = data.hosting
-    .filter(
-      (item) =>
-        item.status === "Active" &&
-        String(item.currency ?? "USD") === settings.currency,
-    )
+    .filter((item) => item.status === "Active")
     .reduce(
       (sum, item) =>
-        sum + monthlyBurn(String(item.cost), item.billingCycle),
+        sum + convertExpense(
+          monthlyBurn(String(item.cost), item.billingCycle),
+          item.currency,
+        ),
       0,
     );
   const emailMonthly = data.email
-    .filter(
-      (item) =>
-        String(item.status ?? "Active") === "Active" &&
-        String(item.currency ?? settings.currency) === settings.currency,
-    )
+    .filter((item) => String(item.status ?? "Active") === "Active")
     .reduce(
-      (sum, item) => sum + monthlyBurn(String(item.cost ?? 0), item.billingCycle),
+      (sum, item) =>
+        sum + convertExpense(
+          monthlyBurn(String(item.cost ?? 0), item.billingCycle),
+          item.currency ?? settings.currency,
+        ),
       0,
     );
   const apiMonthly = data.api.reduce(
-    (sum, item) => sum + Number(item.cost ?? 0),
+    (sum, item) => sum + convertExpense(Number(item.cost ?? 0), "USD"),
     0,
   );
-  const domainMonthly = data.domain
-    .filter((item) => String(item.currency ?? "USD") === settings.currency)
-    .reduce(
-      (sum, item) => sum + monthlyBurn(String(item.cost), item.billingCycle ?? "Yearly"),
+  const domainMonthly = data.domain.reduce(
+      (sum, item) =>
+        sum + convertExpense(
+          monthlyBurn(String(item.cost), item.billingCycle ?? "Yearly"),
+          item.currency,
+        ),
       0,
     );
   const monthlySpend =
@@ -183,26 +222,30 @@ export default function DashboardPage() {
   ];
   const upcoming = useMemo<RenewalRow[]>(
     () =>
-      [...data.domain, ...data.hosting, ...data.subscription]
+      [...data.domain, ...data.hosting, ...data.email, ...data.subscription]
         .filter((item) => item.renewalDate)
         .map((item) => ({
           id: item.id,
           kind: item.kind,
-          name: String(item.name),
+            name: String(item.name ?? item.address),
           category:
             item.kind === "domain"
               ? "Domain"
               : item.kind === "hosting"
                 ? "Hosting"
-                : "Subscription",
+                  : item.kind === "email"
+                    ? "Email"
+                    : "Subscription",
           providerName: String(item.provider ?? item.registrar),
           renewalDate: String(item.renewalDate),
           days: daysUntil(String(item.renewalDate), today),
+            amount: Number(item.kind === "subscription" ? item.amount ?? 0 : item.cost ?? 0),
+            currency: fxCurrency(item.currency ?? (item.kind === "email" ? settings.currency : "USD")),
         }))
         .filter((item) => item.days <= 90)
         .sort((a, b) => a.days - b.days)
         .slice(0, 6),
-    [data, today],
+    [data, today, settings.currency],
   );
   const providerCountMap = new Map<
     string,
@@ -263,8 +306,10 @@ export default function DashboardPage() {
     },
     {
       label: "True Monthly Burn",
-      value: formatMoney(monthlySpend, settings.currency),
+      value: formatMoney(monthlySpend, targetCurrency),
       note: "Estimated monthly spend",
+      badge: `Unified in ${targetCurrency} (${targetCurrency === "INR" ? "₹" : "$"})`,
+      caption: `1 USD ≈ ₹${fxRate.usdToInr.toFixed(2)}${fxRate.isFallback ? " · fallback rate" : ""}`,
       icon: Wallet,
       tone: "slate",
     },
@@ -351,8 +396,10 @@ export default function DashboardPage() {
               items={upcoming}
               threshold={renewalThreshold}
               dateFormat={settings.dateFormat}
+              targetCurrency={targetCurrency}
+              usdToInr={fxRate.usdToInr}
             />
-            <SpendingChart data={chartData} currency={settings.currency} />
+            <SpendingChart data={chartData} currency={targetCurrency} />
           </section>
           <section className="grid min-w-0 gap-5 xl:grid-cols-[1.25fr_1fr]">
             <ProviderSummary providers={providerCounts} />
