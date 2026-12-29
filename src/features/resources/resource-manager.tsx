@@ -8,6 +8,7 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
+  Download,
   ExternalLink,
   Eye,
   Globe2,
@@ -24,6 +25,7 @@ import {
   Sparkles,
   CreditCard,
   Trash2,
+  Upload,
 } from "lucide-react";
 import {
   Bar,
@@ -88,6 +90,15 @@ import {
   ConfirmRenewalModal,
   type RenewalUpdate,
 } from "@/features/resources/components/confirm-renewal-modal";
+import {
+  CsvImportModal,
+  type CsvImportResult,
+} from "@/features/resources/components/csv-import-modal";
+import {
+  exportRecordsToCsv,
+  type CsvResourceType,
+  type CsvValidRow,
+} from "@/lib/csv-utils";
 import { formatDate, formatMoney, daysUntil } from "@/lib/utils";
 import { formatBillingAmount, monthlyBurn } from "@/lib/billing";
 import { accountsRequests } from "@/features/accounts/api/accounts-requests";
@@ -114,6 +125,10 @@ type DomainHealth = {
   sslValid: boolean;
   sslExpiryDate: string | null;
 };
+
+function isCsvResourceKind(kind: EntityKind): kind is CsvResourceType {
+  return ["domain", "hosting", "email", "subscription"].includes(kind);
+}
 
 const nowrapColumnKeys = new Set([
   "cost",
@@ -1060,6 +1075,7 @@ export function ResourceManager({
   const [sortExpiry, setSortExpiry] = useState(false);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [formOpen, setFormOpen] = useState(initialCreate);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
   useEffect(() => {
     if (initialCreate) setFormOpen(true);
   }, [initialCreate]);
@@ -1134,6 +1150,50 @@ export function ResourceManager({
         return next;
       });
     }
+  };
+  const importCsvRows = async (rows: CsvValidRow[]): Promise<CsvImportResult> => {
+    const results = await Promise.all(
+      rows.map(async ({ rowNumber, values }) => {
+        const importValues: Record<string, string | boolean> = { ...values };
+        if (kind === "domain" && !String(importValues.accountId ?? "").trim()) {
+          const registrar = String(importValues.registrar ?? "").toLowerCase();
+          const account =
+            data.account.find(
+              (item) => String(item.provider).toLowerCase() === registrar,
+            ) ?? data.account[0];
+          if (!account) {
+            return {
+              rowNumber,
+              error: "Add a provider account before importing domains.",
+            };
+          }
+          importValues.accountId = account.id;
+        }
+        try {
+          await addEntity(kind, importValues);
+          return { rowNumber, error: null };
+        } catch (reason) {
+          return {
+            rowNumber,
+            error:
+              reason instanceof Error ? reason.message : "Unable to import row.",
+          };
+        }
+      }),
+    );
+    reload();
+    return {
+      importedRows: results
+        .filter((result) => !result.error)
+        .map((result) => result.rowNumber),
+      rowErrors: results
+        .filter((result) => result.error)
+        .map((result) => ({
+          rowNumber: result.rowNumber,
+          errors: [result.error as string],
+          values: rows.find((row) => row.rowNumber === result.rowNumber)?.values ?? {},
+        })),
+    };
   };
   const confirmRenewal = async (entity: Entity, values: RenewalUpdate) => {
     const costKey = kind === "subscription" ? "amount" : "cost";
@@ -1552,6 +1612,28 @@ export function ResourceManager({
               />
               Sync Now
             </Button>
+          )}
+          {isCsvResourceKind(kind) && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 px-3"
+                onClick={() => exportRecordsToCsv(kind, records)}
+              >
+                <Download className="size-3.5" />
+                Export CSV
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 px-3"
+                onClick={() => setCsvImportOpen(true)}
+              >
+                <Upload className="size-3.5" />
+                Import CSV
+              </Button>
+            </>
           )}
           <Button onClick={openCreate}>
             <Plus className="size-4" />
@@ -2139,6 +2221,14 @@ export function ResourceManager({
           />
         </DialogContent>
       </Dialog>
+      {isCsvResourceKind(kind) && (
+        <CsvImportModal
+          resourceType={kind}
+          open={csvImportOpen}
+          onOpenChange={setCsvImportOpen}
+          onImport={importCsvRows}
+        />
+      )}
       {renewalTarget &&
         ["domain", "hosting", "email", "subscription"].includes(kind) && (
           <ConfirmRenewalModal
