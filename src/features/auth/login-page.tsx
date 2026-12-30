@@ -28,7 +28,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
-  const [credentialError, setCredentialError] = useState<"unregistered" | "password" | null>(null);
+  const [credentialError, setCredentialError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [mfaFactorId, setMfaFactorId] = useState("");
   const [mfaCode, setMfaCode] = useState("");
@@ -49,7 +49,7 @@ export default function LoginPage() {
   const signIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-    setCredentialError(null);
+    setCredentialError(false);
     setLoading(true);
     const supabase = getSupabaseBrowserClient();
     const { error: authError } = await supabase.auth.signInWithPassword({
@@ -63,12 +63,9 @@ export default function LoginPage() {
       const accountNotFound =
         ["user_not_found", "user_not_exists", "email_not_found"].includes(code) ||
         /user (not found|does not exist)|email (not found|is not registered)/i.test(message);
-      if (accountNotFound) {
-        setCredentialError("unregistered");
-        setError("No account found for this email. Create an account first.");
-      } else if (code === "invalid_credentials") {
-        setCredentialError("password");
-        setError("Incorrect password. Please try again.");
+      if (accountNotFound || code === "invalid_credentials") {
+        setCredentialError(true);
+        setError("Email or password is incorrect. Please try again.");
       } else {
         setError("Could not sign in. Check your credentials and Supabase Auth email settings.");
       }
@@ -199,7 +196,7 @@ export default function LoginPage() {
                     onChange={(event) => {
                       setEmail(event.target.value);
                       setError("");
-                      setCredentialError(null);
+                      setCredentialError(false);
                     }}
                     placeholder="name@company.com"
                     className="h-11 rounded-lg border-slate-200 pl-10 focus:border-blue-600 focus:ring-blue-600/15"
@@ -226,7 +223,7 @@ export default function LoginPage() {
                     onChange={(event) => {
                       setPassword(event.target.value);
                       setError("");
-                      setCredentialError(null);
+                      setCredentialError(false);
                     }}
                     placeholder="Enter your password"
                     className="h-11 rounded-lg border-slate-200 pr-10 focus:border-blue-600 focus:ring-blue-600/15"
@@ -257,20 +254,13 @@ export default function LoginPage() {
               >
                 <CircleAlert className="mt-0.5 size-4 shrink-0" />
                 <p>
-                  {credentialError === "unregistered" ? (
-                    <>
-                      No account found for this email.{" "}
-                      <Link
-                        href="/signup"
-                        className="font-bold underline underline-offset-2"
-                      >
-                        Create an account
-                      </Link>{" "}
-                      first.
-                    </>
-                  ) : (
-                    "Incorrect password. Please try again."
-                  )}
+                  {error}{" "}
+                  <Link
+                    href="/signup"
+                    className="font-bold underline underline-offset-2"
+                  >
+                    Create an account
+                  </Link>
                 </p>
               </div>
             ) : (
