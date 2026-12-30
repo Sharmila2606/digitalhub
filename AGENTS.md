@@ -15,3 +15,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project Architecture
+
+- Keep every component and hook file under 200 lines. Extract focused subcomponents or hooks when a file approaches the limit.
+- Separate responsibilities: UI rendering belongs in `components/`, business logic belongs in `hooks/`, and API/database helpers belong in `lib/`.
+- For small changes, make targeted edits. Do not rewrite entire large files; extract focused modules instead.
+- After code changes, run `npm run lint` and `npm run build` and report any failures.
