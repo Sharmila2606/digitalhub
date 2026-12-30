@@ -5,6 +5,7 @@ import { initialSettings } from "@/data/default-settings";
 import { resourceRequests } from "@/features/resources/api";
 import { settingsRequests } from "@/features/settings/api/settings-requests";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { useCachedDashboard, writeDashboardCache } from "@/hooks/useCachedDashboard";
 import type { Entity, EntityKind, SettingsState, WorkspaceData } from "@/types";
 
 const emptyData: WorkspaceData = {
@@ -39,8 +40,15 @@ type WorkspaceContextValue = {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState(emptyData);
-  const [settings, setSettings] = useState(initialSettings);
+  const cachedDashboard = useCachedDashboard();
+  const [workspaceData, setWorkspaceData] = useState(emptyData);
+  const [workspaceSettings, setWorkspaceSettings] = useState(initialSettings);
+  const [freshLoaded, setFreshLoaded] = useState(false);
+  const [userId, setUserId] = useState("");
+  const data = freshLoaded ? workspaceData : cachedDashboard?.data ?? workspaceData;
+  const settings = freshLoaded
+    ? workspaceSettings
+    : cachedDashboard?.settings ?? workspaceSettings;
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<
     Partial<Record<EntityKind, string>>
@@ -93,10 +101,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         nextData[result.kind] = result.records;
         if (result.error) nextErrors[result.kind] = result.error;
       }
-      setData(nextData);
+      setWorkspaceData(nextData);
       setLoadErrors(nextErrors);
       setSettingsError(savedSettingsResult.error);
       if (user) {
+        setUserId(user.id);
         const savedSettings = savedSettingsResult.settings;
         if (savedSettings) {
           const isDark = savedSettings.darkTheme === true;
@@ -105,13 +114,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }
         const displayName =
           user.user_metadata?.display_name || user.email?.split("@")[0];
-        setSettings((current) => ({
-          ...current,
+        setWorkspaceSettings({
+          ...initialSettings,
           ...(savedSettingsResult.settings ?? {}),
           ...(displayName ? { displayName: String(displayName) } : {}),
           ...(user.email ? { profileEmail: user.email } : {}),
-        }));
+        });
+      } else {
+        setUserId("");
+        setWorkspaceData(emptyData);
+        setWorkspaceSettings(initialSettings);
       }
+      setFreshLoaded(true);
       setLoading(false);
     };
 
@@ -121,11 +135,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     };
   }, [reloadKey]);
 
+  useEffect(() => {
+    if (userId && freshLoaded) writeDashboardCache(userId, workspaceData, workspaceSettings);
+  }, [userId, freshLoaded, workspaceData, workspaceSettings]);
+
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       data,
       settings,
-      loading,
+      loading: loading && !cachedDashboard && !freshLoaded,
       loadErrors,
       settingsError,
       reload: () => {
@@ -138,40 +156,55 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         const isDark = saved.darkTheme === true;
         document.documentElement.classList.toggle("dark", isDark);
         window.localStorage.setItem("digitalhub-theme", isDark ? "dark" : "light");
-        setSettings((current) => ({
-          ...current,
-          ...saved,
-          displayName: nextSettings.displayName,
-          profileEmail: nextSettings.profileEmail,
-        }));
+        setWorkspaceSettings((current) => {
+          const base = freshLoaded ? current : cachedDashboard?.settings ?? current;
+          return {
+            ...base,
+            ...saved,
+            displayName: nextSettings.displayName,
+            profileEmail: nextSettings.profileEmail,
+          };
+        });
+        setFreshLoaded(true);
         setSettingsError(null);
       },
       addEntity: async (kind, values) => {
         const entity = await resourceRequests[kind].create(values);
-        setData((current) => ({
-          ...current,
-          [kind]: [entity, ...current[kind]],
-        }));
+        setWorkspaceData((current) => {
+          const base = freshLoaded ? current : cachedDashboard?.data ?? current;
+          return { ...base, [kind]: [entity, ...base[kind]] };
+        });
+        setFreshLoaded(true);
         return entity;
       },
       updateEntity: async (kind, id, values) => {
         const updated = await resourceRequests[kind].update(id, values);
-        setData((current) => ({
-          ...current,
-          [kind]: current[kind].map((entity) =>
+        setWorkspaceData((current) => {
+          const base = freshLoaded ? current : cachedDashboard?.data ?? current;
+          return { ...base, [kind]: base[kind].map((entity) =>
             entity.id === id ? updated : entity,
-          ),
-        }));
+          ) };
+        });
+        setFreshLoaded(true);
       },
       deleteEntity: async (kind, id) => {
         await resourceRequests[kind].remove(id);
-        setData((current) => ({
-          ...current,
-          [kind]: current[kind].filter((entity) => entity.id !== id),
-        }));
+        setWorkspaceData((current) => {
+          const base = freshLoaded ? current : cachedDashboard?.data ?? current;
+          return { ...base, [kind]: base[kind].filter((entity) => entity.id !== id) };
+        });
+        setFreshLoaded(true);
       },
     }),
-    [data, settings, loading, loadErrors, settingsError],
+    [
+      data,
+      settings,
+      loading,
+      loadErrors,
+      settingsError,
+      cachedDashboard,
+      freshLoaded,
+    ],
   );
   return (
     <WorkspaceContext.Provider value={value}>

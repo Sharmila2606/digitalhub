@@ -1,7 +1,7 @@
 import type { SettingsState } from "@/types";
 
 export const initialSettings: SettingsState = {
-  displayName: "Workspace member",
+  displayName: "",
   profileEmail: "",
   workspaceName: "My Workspace",
   currency: "USD",

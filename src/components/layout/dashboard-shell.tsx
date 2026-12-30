@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "@/components/workspace-provider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { clearDashboardCaches } from "@/hooks/useCachedDashboard";
 import {
   Avatar,
   AvatarFallback,
@@ -100,6 +101,16 @@ const kindHref: Record<EntityKind, string> = {
   subscription: "/dashboard/subscriptions",
   api: "/dashboard/api-management",
 };
+
+function profileInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2);
+}
 
 function SidebarContent({
   onNavigate,
@@ -182,11 +193,7 @@ function SidebarContent({
               <button className="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-slate-800/60">
                 <Avatar className="size-8">
                   <AvatarFallback className="size-8 bg-slate-700 text-slate-100">
-                    {profileName
-                      .split(" ")
-                      .map((part) => part[0])
-                      .join("")
-                      .slice(0, 2)}
+                    {profileInitials(profileName) || <UserRound className="size-4" />}
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0">
@@ -209,11 +216,7 @@ function SidebarContent({
         ) : (
           <Avatar className="size-8">
             <AvatarFallback className="size-8 bg-slate-700 text-slate-100">
-              {profileName
-                .split(" ")
-                .map((part) => part[0])
-                .join("")
-                .slice(0, 2)}
+              {profileInitials(profileName) || <UserRound className="size-4" />}
             </AvatarFallback>
           </Avatar>
         )}
@@ -269,6 +272,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       toast.error("Could not sign out", { description: error.message });
       return;
     }
+    clearDashboardCaches();
     router.replace("/login");
     router.refresh();
   };
@@ -382,11 +386,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 <button className="flex items-center gap-2 rounded-md p-1.5 hover:bg-slate-50">
                   <Avatar className="size-8">
                     <AvatarFallback className="size-8 bg-blue-100 text-blue-800">
-                      {settings.displayName
-                        .split(" ")
-                        .map((part) => part[0])
-                        .join("")
-                        .slice(0, 2)}
+                      {profileInitials(settings.displayName) || (
+                        <UserRound className="size-4" />
+                      )}
                     </AvatarFallback>
                   </Avatar>
                   <ChevronDown className="hidden size-3.5 text-slate-400 sm:block" />
