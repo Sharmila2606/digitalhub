@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowRight, Eye, EyeOff, Mail } from "lucide-react";
+import { ArrowRight, CircleAlert, Eye, EyeOff, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { Button, Input, Label } from "@/components/ui/primitives";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -28,6 +28,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [credentialError, setCredentialError] = useState<"unregistered" | "password" | null>(null);
   const [loading, setLoading] = useState(false);
   const [mfaFactorId, setMfaFactorId] = useState("");
   const [mfaCode, setMfaCode] = useState("");
@@ -48,6 +49,7 @@ export default function LoginPage() {
   const signIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
+    setCredentialError(null);
     setLoading(true);
     const supabase = getSupabaseBrowserClient();
     const { error: authError } = await supabase.auth.signInWithPassword({
@@ -56,9 +58,20 @@ export default function LoginPage() {
     });
     if (authError) {
       setLoading(false);
-      setError(
-        "Could not sign in. Check your credentials and Supabase Auth email settings.",
-      );
+      const code = String(authError.code ?? "").toLowerCase();
+      const message = authError.message.toLowerCase();
+      const accountNotFound =
+        ["user_not_found", "user_not_exists", "email_not_found"].includes(code) ||
+        /user (not found|does not exist)|email (not found|is not registered)/i.test(message);
+      if (accountNotFound) {
+        setCredentialError("unregistered");
+        setError("No account found for this email. Create an account first.");
+      } else if (code === "invalid_credentials") {
+        setCredentialError("password");
+        setError("Incorrect password. Please try again.");
+      } else {
+        setError("Could not sign in. Check your credentials and Supabase Auth email settings.");
+      }
       return;
     }
 
@@ -186,6 +199,7 @@ export default function LoginPage() {
                     onChange={(event) => {
                       setEmail(event.target.value);
                       setError("");
+                      setCredentialError(null);
                     }}
                     placeholder="name@company.com"
                     className="h-11 rounded-lg border-slate-200 pl-10 focus:border-blue-600 focus:ring-blue-600/15"
@@ -209,7 +223,11 @@ export default function LoginPage() {
                     required
                     minLength={8}
                     value={password}
-                    onChange={(event) => setPassword(event.target.value)}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setError("");
+                      setCredentialError(null);
+                    }}
                     placeholder="Enter your password"
                     className="h-11 rounded-lg border-slate-200 pr-10 focus:border-blue-600 focus:ring-blue-600/15"
                   />
@@ -232,9 +250,34 @@ export default function LoginPage() {
             </>
           )}
           {error && (
-            <p role="alert" className="text-xs text-red-600">
-              {error}
-            </p>
+            credentialError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2.5 text-sm text-[#B91C1C]"
+              >
+                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  {credentialError === "unregistered" ? (
+                    <>
+                      No account found for this email.{" "}
+                      <Link
+                        href="/signup"
+                        className="font-bold underline underline-offset-2"
+                      >
+                        Create an account
+                      </Link>{" "}
+                      first.
+                    </>
+                  ) : (
+                    "Incorrect password. Please try again."
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p role="alert" className="text-xs text-red-600">
+                {error}
+              </p>
+            )
           )}
           <Button
             className="h-11 w-full rounded-lg bg-blue-600 font-medium text-white shadow-sm transition-all hover:bg-blue-700"
