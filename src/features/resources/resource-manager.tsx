@@ -1,16 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 import {
   ArrowDownUp,
-  CalendarDays,
-  Check,
   ChevronRight,
   CircleAlert,
-  Download,
-  ExternalLink,
-  Eye,
   Globe2,
   KeyRound,
   Mail,
@@ -22,10 +17,8 @@ import {
   RefreshCw,
   Search,
   Server,
-  Sparkles,
   CreditCard,
   Trash2,
-  Upload,
 } from "lucide-react";
 import {
   Bar,
@@ -47,7 +40,6 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
-  Calendar,
   Card,
   CardContent,
   CardHeader,
@@ -62,34 +54,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Input,
-  Label,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Separator,
   Skeleton,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
 } from "@/components/ui/primitives";
-import { ProviderCombobox } from "@/components/ui/provider-combobox";
 import {
   ConfirmRenewalModal,
   type RenewalUpdate,
 } from "@/features/resources/components/confirm-renewal-modal";
+import { ResourceFormModal } from "@/features/resources/components/ResourceFormModal";
+import { ResourceTable, type ResourceColumn } from "@/features/resources/components/ResourceTable";
+import { ResourceToolbar } from "@/features/resources/components/ResourceToolbar";
+import { ResourceAccountDetails } from "@/features/resources/components/ResourceAccountDetails";
+import { ResourceRecordDetails } from "@/features/resources/components/ResourceRecordDetails";
+import { ResourceSummary } from "@/features/resources/components/ResourceSummary";
+import { useResourceManager, type DomainHealth } from "@/features/resources/hooks/useResourceManager";
+import { getResourceSummary } from "@/features/resources/resource-summary-data";
 import {
   CsvImportModal,
   type CsvImportResult,
@@ -100,45 +83,21 @@ import {
   type CsvValidRow,
 } from "@/lib/csv-utils";
 import { formatDate, formatMoney, daysUntil } from "@/lib/utils";
-import { formatBillingAmount, monthlyBurn } from "@/lib/billing";
+import { formatBillingAmount } from "@/lib/billing";
 import { accountsRequests } from "@/features/accounts/api/accounts-requests";
 import { apiRequests } from "@/features/api-management/api/api-requests";
 import { useToday } from "@/lib/use-today";
 import {
-  getFields,
   kindLabels,
   pageMeta,
-  valueLabel,
-  type Field,
 } from "@/lib/entity-config";
 import type { Entity, EntityKind } from "@/types";
 
-type Column = {
-  label: string;
-  key: string;
-  render?: (entity: Entity) => React.ReactNode;
-  sort?: string;
-};
-
-type DomainHealth = {
-  dnsResolved: boolean;
-  sslValid: boolean;
-  sslExpiryDate: string | null;
-};
+type Column = ResourceColumn;
 
 function isCsvResourceKind(kind: EntityKind): kind is CsvResourceType {
   return ["domain", "hosting", "email", "subscription"].includes(kind);
 }
-
-const nowrapColumnKeys = new Set([
-  "cost",
-  "amount",
-  "renewalDate",
-  "activity",
-  "days",
-  "autoRenew",
-  "status",
-]);
 
 function accountName(id: string | boolean | undefined, accounts: Entity[]) {
   return accounts.find((account) => account.id === id)?.name ?? "Unlinked";
@@ -207,11 +166,6 @@ function ProviderMark({ name }: { name: string }) {
       {initials}
     </span>
   );
-}
-
-function monthlyCost(entity: Entity) {
-  const amount = Number(entity.amount ?? entity.cost) || 0;
-  return monthlyBurn(amount, entity.billingCycle);
 }
 
 function planBadge(value: string | boolean | undefined) {
@@ -517,494 +471,6 @@ function getColumns(
   ];
 }
 
-function initialValues(
-  kind: EntityKind,
-  data: ReturnType<typeof useWorkspace>["data"],
-  edit?: Entity,
-  today = "",
-  currency = "USD",
-) {
-  const fields = getFields(kind, data);
-  return Object.fromEntries(
-    fields.map((field) => {
-      const defaultValue =
-        field.key === "currency"
-          ? currency
-          : field.key === "cost" && kind === "email"
-            ? "0"
-          : field.key === "billingCycle"
-            ? kind === "domain"
-              ? "Yearly"
-              : "Monthly"
-            : field.key === "status"
-              ? kind === "api"
-                ? "Healthy"
-                : "Active"
-              : field.key === "autoRenew"
-                ? edit
-                  ? typeof edit.autoRenew === "boolean"
-                    ? edit.autoRenew
-                    : ""
-                  : true
-                : field.key === "connection"
-                  ? "Manual"
-                  : field.key === "renewalDate"
-                    ? edit
-                      ? typeof edit.renewalDate === "string"
-                        ? edit.renewalDate
-                        : ""
-                        : kind === "email"
-                          ? ""
-                          : today
-                    : field.key === "registeredOn" || field.key === "activity"
-                      ? today
-                      : field.key === "usage"
-                        ? "Manual tracking"
-                        : field.key === "identifier"
-                          ? "Manual configuration"
-                          : "";
-      return [
-        field.key,
-        edit?.[field.key] ??
-          (field.key === "apiProvider" ? edit?.provider : undefined) ??
-          defaultValue,
-      ];
-    }),
-  );
-}
-
-function EntityForm({
-  kind,
-  entity,
-  onClose,
-  onSave,
-}: {
-  kind: EntityKind;
-  entity?: Entity;
-  onClose: () => void;
-  onSave: (values: Record<string, string | boolean>) => void;
-}) {
-  const { data, settings } = useWorkspace();
-  const today = useToday();
-  const fields = getFields(kind, data);
-  const [values, setValues] = useState<Record<string, string | boolean>>(() =>
-    initialValues(kind, data, entity, today, settings.currency),
-  );
-  const [domainHealth, setDomainHealth] = useState<DomainHealth | null>(null);
-  const [checkingDomain, setCheckingDomain] = useState(false);
-  const [inspectionError, setInspectionError] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [calendarOpen, setCalendarOpen] = useState<string | null>(null);
-  const isProviderComboboxField = (field: Field) =>
-    ["provider", "apiProvider", "registrar"].includes(field.key);
-  const savedProviderOptions =
-    kind === "domain"
-      ? data.domain.map((record) => String(record.registrar ?? ""))
-      : data[kind].map((record) => String(record.provider ?? ""));
-  const providerOptionsFor = (field: Field) =>
-    Array.from(
-      new Set([
-        ...(field.options ?? []),
-        ...savedProviderOptions.map((option) => option.trim()).filter(Boolean),
-      ]),
-    );
-  const dynamicOptions = (field: Field) =>
-    field.dynamic === "accounts"
-      ? data.account.map((account) => ({
-          value: account.id,
-          label: `${account.name} · ${account.email}`,
-        }))
-      : field.dynamic === "domains"
-        ? data.domain.map((domain) => ({
-            value: domain.id,
-            label: String(domain.name),
-          }))
-        : (field.options ?? []).map((option) => ({
-            value: option,
-            label: option,
-          }));
-  const [saving, setSaving] = useState(false);
-  const providerName = String(values.provider ?? "").toLowerCase();
-  const supportsApiSync = [
-    "openrouter",
-    "openai",
-    "chatgpt",
-    "anthropic",
-    "claude",
-  ].includes(providerName);
-  const apiConnection = kind === "account" && values.connection === "API";
-  const visibleFields = fields.filter((field) => {
-    if (kind === "api" && field.key === "apiKey") {
-      return true;
-    }
-    if (field.key === "apiToken")
-      return apiConnection && providerName === "cloudflare";
-    if (field.key === "apiKey" || field.key === "apiSecret") {
-      return apiConnection && ["godaddy", "namecheap"].includes(providerName);
-    }
-    return true;
-  });
-  const hasSavedMatchingCredentials = Boolean(
-    entity?.hasCredentials &&
-    (kind === "api"
-      ? String(entity.provider).toLowerCase() === providerName
-      : entity.connection === "API" &&
-        String(entity.provider).toLowerCase() === providerName),
-  );
-  const inspectDomain = async () => {
-    const domain = String(values.name ?? "").trim();
-    if (!domain) {
-      setInspectionError("Enter a domain name first.");
-      return;
-    }
-    setCheckingDomain(true);
-    setInspectionError("");
-    try {
-      const response = await fetch(
-        `/api/domains/inspect?domain=${encodeURIComponent(domain)}`,
-        { cache: "no-store" },
-      );
-      const result = (await response.json()) as DomainHealth & {
-        message?: string;
-        registrar: string | null;
-        registeredOn: string | null;
-        expiryDate: string | null;
-      };
-      if (!response.ok) throw new Error(result.message ?? "Domain check failed.");
-      setValues((current) => ({
-        ...current,
-        ...(result.registrar ? { registrar: result.registrar } : {}),
-        ...(result.registeredOn ? { registeredOn: result.registeredOn } : {}),
-        ...(result.expiryDate ? { renewalDate: result.expiryDate } : {}),
-      }));
-      setDomainHealth(result);
-    } catch (reason) {
-      setInspectionError(
-        reason instanceof Error ? reason.message : "Domain check failed.",
-      );
-    } finally {
-      setCheckingDomain(false);
-    }
-  };
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const nextErrors: Record<string, string> = {};
-    for (const field of visibleFields) {
-      const value = values[field.key];
-      if (field.required && !String(value ?? "").trim())
-        nextErrors[field.key] = `${field.label} is required.`;
-      if (
-        ["provider", "apiProvider", "registrar"].includes(field.key) &&
-        String(value ?? "").trim().length > 60
-      ) {
-        nextErrors[field.key] = "Name must be 60 characters or fewer.";
-      }
-      if (
-        field.type === "email" &&
-        value &&
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value))
-      )
-        nextErrors[field.key] = "Enter a valid email address.";
-      if (
-        kind === "domain" &&
-        field.key === "name" &&
-        value &&
-        !/^(?=.{3,253}$)([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i.test(
-          String(value),
-        )
-      )
-        nextErrors[field.key] = "Enter a valid domain, such as example.com.";
-      if (field.type === "number" && value !== "" && Number(value) < 0)
-        nextErrors[field.key] = "Enter a value of 0 or greater.";
-    }
-    if (apiConnection && !hasSavedMatchingCredentials) {
-      if (
-        providerName === "cloudflare" &&
-        !String(values.apiToken ?? "").trim()
-      ) {
-        nextErrors.apiToken = "API token is required for Cloudflare.";
-      }
-      if (["godaddy", "namecheap"].includes(providerName)) {
-        if (!String(values.apiKey ?? "").trim())
-          nextErrors.apiKey = "API key is required.";
-        if (!String(values.apiSecret ?? "").trim())
-          nextErrors.apiSecret = "API secret is required.";
-      }
-    }
-    if (Object.keys(nextErrors).length) {
-      setErrors(nextErrors);
-      return;
-    }
-    const normalized = { ...values };
-    for (const field of fields) {
-      if (["provider", "apiProvider", "registrar"].includes(field.key)) {
-        normalized[field.key] = String(values[field.key] ?? "").trim();
-      }
-    }
-    if (kind === "api" && normalized.apiProvider !== undefined) {
-      normalized.provider = normalized.apiProvider;
-      delete normalized.apiProvider;
-    }
-    if (kind === "api") {
-      const apiKey = String(values.apiKey ?? "").trim();
-      normalized.identifier =
-        entity?.identifier ??
-        (apiKey ? `••••${apiKey.slice(-4)}` : "Manual configuration");
-      normalized.usage =
-        entity?.usage ??
-        (apiKey && supportsApiSync ? "Live API Sync" : "Manual tracking");
-      normalized.activity = new Date().toISOString().slice(0, 10);
-    }
-    setSaving(true);
-    try {
-      await onSave(normalized);
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {visibleFields.map((field) => (
-          <div
-            key={field.key}
-            className={field.type === "textarea" ? "sm:col-span-2" : ""}
-          >
-            {field.type === "switch" ? (
-              <div className="flex items-center justify-between rounded-md border border-slate-200 px-3 py-2">
-                <div>
-                  <Label htmlFor={`field-${field.key}`}>{field.label}</Label>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Keep this service set to renew automatically.
-                  </p>
-                </div>
-                <Switch
-                  id={`field-${field.key}`}
-                  checked={Boolean(values[field.key])}
-                  onCheckedChange={(checked: boolean) =>
-                    setValues((current) => ({
-                      ...current,
-                      [field.key]: checked,
-                    }))
-                  }
-                />
-              </div>
-            ) : (
-              <>
-                <Label htmlFor={`field-${field.key}`} className="mb-1.5 block">
-                  {field.label}
-                  {field.required && (
-                    <span className="ml-0.5 text-red-500">*</span>
-                  )}
-                </Label>
-                {isProviderComboboxField(field) ? (
-                  <ProviderCombobox
-                    value={String(values[field.key] ?? "")}
-                    options={providerOptionsFor(field)}
-                    placeholder={
-                      field.placeholder ?? "Type or search provider..."
-                    }
-                    onChange={(value) =>
-                      setValues((current) => ({
-                        ...current,
-                        [field.key]: value,
-                      }))
-                    }
-                  />
-                ) : field.type === "select" ? (
-                  <Select
-                    value={String(values[field.key] ?? "")}
-                    onValueChange={(value: string) =>
-                      setValues((current) => ({
-                        ...current,
-                        [field.key]: value,
-                      }))
-                    }
-                  >
-                    <SelectTrigger id={`field-${field.key}`}>
-                      <SelectValue
-                        placeholder={`Select ${field.label.toLowerCase()}`}
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {dynamicOptions(field).map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : field.type === "textarea" ? (
-                  <textarea
-                    id={`field-${field.key}`}
-                    value={String(values[field.key] ?? "")}
-                    onChange={(event) =>
-                      setValues((current) => ({
-                        ...current,
-                        [field.key]: event.target.value,
-                      }))
-                    }
-                    rows={3}
-                    className="flex w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
-                    placeholder={field.placeholder}
-                  />
-                ) : field.type === "date" ? (
-                  <Popover
-                    open={calendarOpen === field.key}
-                    onOpenChange={(open) =>
-                      setCalendarOpen(open ? field.key : null)
-                    }
-                  >
-                    <PopoverTrigger asChild>
-                      <Button
-                        id={`field-${field.key}`}
-                        type="button"
-                        variant="outline"
-                        className="w-full justify-between font-normal"
-                      >
-                        {values[field.key]
-                          ? formatDate(
-                              String(values[field.key]),
-                              settings.dateFormat,
-                            )
-                          : `Select ${field.label.toLowerCase()}`}
-                        <CalendarDays className="size-4 text-slate-400" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-2">
-                      <Calendar
-                        selected={
-                          values[field.key]
-                            ? new Date(`${values[field.key]}T00:00:00`)
-                            : undefined
-                        }
-                        onSelect={(date) => {
-                          if (!date) return;
-                          const month = String(date.getMonth() + 1).padStart(
-                            2,
-                            "0",
-                          );
-                          const day = String(date.getDate()).padStart(2, "0");
-                          setValues((current) => ({
-                            ...current,
-                            [field.key]: `${date.getFullYear()}-${month}-${day}`,
-                          }));
-                          setCalendarOpen(null);
-                        }}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        id={`field-${field.key}`}
-                        type={
-                          field.type === "number"
-                            ? "number"
-                            : (field.type ?? "text")
-                        }
-                        min={field.type === "number" ? "0" : undefined}
-                        step={field.type === "number" ? "0.01" : undefined}
-                        value={String(values[field.key] ?? "")}
-                        onChange={(event) =>
-                          setValues((current) => ({
-                            ...current,
-                            [field.key]: event.target.value,
-                          }))
-                        }
-                        placeholder={
-                          (field.key === "apiToken" ||
-                            field.key === "apiKey" ||
-                            field.key === "apiSecret") &&
-                          hasSavedMatchingCredentials
-                            ? "Saved securely; leave blank to keep current"
-                            : field.placeholder
-                        }
-                        autoComplete={
-                          field.type === "password" ? "new-password" : undefined
-                        }
-                      />
-                      {kind === "domain" && field.key === "name" && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-9 shrink-0 px-3"
-                          disabled={checkingDomain}
-                          onClick={() => void inspectDomain()}
-                        >
-                          <Sparkles className="size-3.5" />
-                          {checkingDomain ? "Checking..." : "Auto-fill & Check"}
-                        </Button>
-                      )}
-                    </div>
-                    {kind === "domain" && field.key === "name" && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                        {domainHealth && (
-                          <Badge
-                            tone={
-                              domainHealth.dnsResolved && domainHealth.sslValid
-                                ? "success"
-                                : "warning"
-                            }
-                          >
-                            {domainHealth.dnsResolved && domainHealth.sslValid
-                              ? "DNS Active · SSL Valid"
-                              : "Unreachable / No SSL"}
-                          </Badge>
-                        )}
-                        {inspectionError && (
-                          <span className="text-xs text-red-600">
-                            {inspectionError}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-                {kind === "api" && field.key === "apiKey" && (
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Optional: encrypted at rest; OpenAI &amp; Anthropic require
-                    an Admin key for live usage sync.
-                  </p>
-                )}
-                {errors[field.key] && (
-                  <p className="mt-1 text-xs text-red-600">
-                    {errors[field.key]}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-        ))}
-      </div>
-      <Separator />
-      <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 flex-1 pr-4 text-xs text-slate-400">
-          {kind === "account"
-            ? "API credentials are encrypted on the server and never returned to the browser."
-            : kind === "api"
-              ? "API keys are encrypted on the server. Leave the field blank to keep an existing key; Gemini can be tracked manually."
-              : "Tracking record only. No provider credentials are stored."}
-        </p>
-        <div className="flex shrink-0 gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={saving}>
-            {saving
-              ? "Saving..."
-              : entity
-                ? "Save changes"
-                : `Save ${pageMeta[kind].singular.toLowerCase()}`}
-          </Button>
-        </div>
-      </div>
-    </form>
-  );
-}
-
 export function QuickCreateDialog({
   kind,
   open,
@@ -1029,22 +495,14 @@ export function QuickCreateDialog({
     }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Add {meta.singular.toLowerCase()}</DialogTitle>
-          <DialogDescription>
-            This record is saved to your authenticated workspace.
-          </DialogDescription>
-        </DialogHeader>
-        <EntityForm
-          key={`quick-${kind}`}
-          kind={kind}
-          onClose={() => onOpenChange(false)}
-          onSave={save}
-        />
-      </DialogContent>
-    </Dialog>
+    <ResourceFormModal
+      kind={kind}
+      open={open}
+      onOpenChange={onOpenChange}
+      entity={undefined}
+      onSave={save}
+      description="This record is saved to your authenticated workspace."
+    />
   );
 }
 
@@ -1069,34 +527,23 @@ export function ResourceManager({
   const renewalThreshold = Number(settings.warningThreshold) || 30;
   const meta = pageMeta[kind];
   const records = data[kind];
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [domainFilter, setDomainFilter] = useState("all");
-  const [sortExpiry, setSortExpiry] = useState(false);
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [formOpen, setFormOpen] = useState(initialCreate);
-  const [csvImportOpen, setCsvImportOpen] = useState(false);
-  useEffect(() => {
-    if (initialCreate) setFormOpen(true);
-  }, [initialCreate]);
-  const [editing, setEditing] = useState<Entity | undefined>();
-  const [selected, setSelected] = useState<Entity | undefined>();
-  const [renewalTarget, setRenewalTarget] = useState<Entity | undefined>();
-  const [deleting, setDeleting] = useState<Entity | undefined>();
-  const [syncingAccountIds, setSyncingAccountIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [syncingAllAccounts, setSyncingAllAccounts] = useState(false);
-  const [syncingApiIds, setSyncingApiIds] = useState<Set<string>>(
-    () => new Set(),
-  );
-  const [syncingAllApis, setSyncingAllApis] = useState(false);
-  const [domainHealth, setDomainHealth] = useState<Record<string, DomainHealth>>(
-    {},
-  );
-  const [checkingDomainIds, setCheckingDomainIds] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const {
+    query, setQuery, filter, setFilter, domainFilter, setDomainFilter,
+    sortExpiry, setSortExpiry, layout, setLayout, formOpen, setFormOpen,
+    csvImportOpen, setCsvImportOpen, editing, setEditing, selected, setSelected,
+    renewalTarget, setRenewalTarget, deleting, setDeleting, syncingAccountIds,
+    setSyncingAccountIds, syncingAllAccounts, setSyncingAllAccounts,
+    syncingApiIds, setSyncingApiIds, syncingAllApis, setSyncingAllApis,
+    domainHealth, setDomainHealth, checkingDomainIds, setCheckingDomainIds,
+    providers, filtered, syncableAccounts, syncableApis,
+  } = useResourceManager({
+    kind,
+    initialCreate,
+    records,
+    data,
+    today,
+    threshold: renewalThreshold,
+  });
   const columns = useMemo(
     () =>
       getColumns(
@@ -1116,15 +563,6 @@ export function ResourceManager({
       settings.currency,
     ],
   );
-  const providers = [
-    ...new Set(
-      records
-        .map((record) => String(record.provider ?? record.registrar ?? ""))
-        .filter(Boolean),
-    ),
-  ];
-  const syncableAccounts = data.account.filter(canSyncAccount);
-  const syncableApis = data.api.filter(canSyncApi);
   const checkDomainHealth = async (domain: Entity) => {
     const id = String(domain.id);
     setCheckingDomainIds((current) => new Set(current).add(id));
@@ -1290,27 +728,6 @@ export function ResourceManager({
       toast.success(`Synced ${synced} API configuration(s)`);
     }
   };
-  const filtered = records
-    .filter((record) => {
-      const text = Object.values(record).map(String).join(" ").toLowerCase();
-      const matchesText = text.includes(query.toLowerCase());
-      const provider = String(record.provider ?? record.registrar ?? "");
-      const matchesFilter =
-        filter === "all" ||
-        (kind === "domain" && !providers.includes(filter)
-          ? domainStatus(record, today, renewalThreshold) === filter
-          : provider === filter);
-      const matchesDomain =
-        kind !== "email" ||
-        domainFilter === "all" ||
-        record.domainId === domainFilter;
-      return matchesText && matchesFilter && matchesDomain;
-    })
-    .sort((a, b) =>
-      sortExpiry
-        ? String(a.renewalDate ?? "").localeCompare(String(b.renewalDate ?? ""))
-        : 0,
-    );
   const save = async (values: Record<string, string | boolean>) => {
     try {
       if (editing) {
@@ -1351,306 +768,31 @@ export function ResourceManager({
     setEditing(undefined);
     setFormOpen(true);
   };
-  const totalActive =
-    kind === "domain"
-      ? records.filter(
-          (item) => domainStatus(item, today, renewalThreshold) === "Active",
-        ).length
-      : records.filter((item) => String(item.status ?? "Active") === "Active")
-          .length;
-
-  const summary =
-    kind === "domain"
-      ? [
-          {
-            label: "Total domains",
-            value: records.length,
-            detail: "Across all registrars",
-            tone: "blue",
-          },
-          {
-            label: "Active domains",
-            value: records.filter(
-              (item) =>
-                domainStatus(item, today, renewalThreshold) === "Active",
-            ).length,
-            detail: `More than ${renewalThreshold} days left`,
-            tone: "green",
-          },
-          {
-            label: "Expiring soon",
-            value: records.filter(
-              (item) =>
-                domainStatus(item, today, renewalThreshold) === "Upcoming",
-            ).length,
-            detail: "Renewal within 30 days",
-            tone: "amber",
-          },
-          {
-            label: "Expired",
-            value: records.filter(
-              (item) =>
-                domainStatus(item, today, renewalThreshold) === "Expired",
-            ).length,
-            detail: "Needs attention",
-            tone: "red",
-          },
-        ]
-      : kind === "hosting"
-        ? [
-            {
-              label: "Total hosting",
-              value: records.length,
-              detail: "Plans tracked",
-              tone: "blue",
-            },
-            {
-              label: "Active plans",
-              value: totalActive,
-              detail: "Currently in use",
-              tone: "green",
-            },
-            {
-              label: "Upcoming renewals",
-              value: records.filter(
-                (item) =>
-                  daysUntil(String(item.renewalDate), today) <=
-                    renewalThreshold &&
-                  daysUntil(String(item.renewalDate), today) >= 0,
-              ).length,
-              detail: "Next 30 days",
-              tone: "amber",
-            },
-            {
-              label: "Monthly cost",
-              value: formatMoney(
-                records
-                  .filter(
-                    (item) =>
-                      item.status !== "Inactive" &&
-                      String(item.currency ?? "USD") === settings.currency,
-                  )
-                  .reduce((sum, item) => sum + monthlyCost(item), 0),
-                settings.currency,
-              ),
-              detail: `${settings.currency} total`,
-              tone: "blue",
-            },
-          ]
-        : kind === "email"
-          ? [
-              {
-                label: "Email accounts",
-                value: records.length,
-                detail: "Total mailboxes",
-                tone: "blue",
-              },
-              {
-                label: "Active accounts",
-                value: records.filter((item) => item.status === "Active")
-                  .length,
-                detail: "Currently active",
-                tone: "green",
-              },
-              {
-                label: "Email providers",
-                value: new Set(records.map((item) => item.provider)).size,
-                detail: "Providers in use",
-                tone: "amber",
-              },
-              {
-                label: "Linked domains",
-                value: new Set(
-                  records.map((item) => item.domainId).filter(Boolean),
-                ).size,
-                detail: "Domains with email",
-                tone: "blue",
-              },
-            ]
-          : kind === "subscription"
-            ? [
-                {
-                  label: "Active subscriptions",
-                  value: records.filter((item) => item.status === "Active")
-                    .length,
-                  detail: "Current plans",
-                  tone: "blue",
-                },
-                {
-                  label: "Monthly equivalent",
-                  value: formatMoney(
-                    records
-                      .filter(
-                        (item) =>
-                          item.status === "Active" &&
-                          String(item.currency ?? "USD") === settings.currency,
-                      )
-                      .reduce((sum, item) => sum + monthlyCost(item), 0),
-                    settings.currency,
-                  ),
-                  detail: "Estimated recurring spend",
-                  tone: "green",
-                },
-                {
-                  label: "Upcoming renewals",
-                  value: records.filter(
-                    (item) =>
-                      daysUntil(String(item.renewalDate), today) <=
-                        renewalThreshold &&
-                      daysUntil(String(item.renewalDate), today) >= 0,
-                  ).length,
-                  detail: "Next 30 days",
-                  tone: "amber",
-                },
-                {
-                  label: "Inactive plans",
-                  value: records.filter((item) => item.status !== "Active")
-                    .length,
-                  detail: "Paused or inactive",
-                  tone: "red",
-                },
-              ]
-            : kind === "api"
-              ? [
-                  {
-                    label: "API providers",
-                    value: new Set(records.map((item) => item.provider)).size,
-                    detail: "Providers configured",
-                    tone: "blue",
-                  },
-                  {
-                    label: "Configurations",
-                    value: records.length,
-                    detail: "Active API keys",
-                    tone: "green",
-                  },
-                  {
-                    label: "Monthly API spend",
-                    value: formatMoney(
-                      records.reduce(
-                        (sum, item) => sum + Number(item.cost ?? 0),
-                        0,
-                      ),
-                      settings.currency,
-                    ),
-                    detail: "Current month spend",
-                    tone: "amber",
-                  },
-                  {
-                    label: "Budget alerts",
-                    value: records.filter(
-                      (item) => item.status === "Budget alert",
-                    ).length,
-                    detail: "Review these projects",
-                    tone: "red",
-                  },
-                ]
-              : [
-                  {
-                    label: "Provider accounts",
-                    value: records.length,
-                    detail: "Connected & manual",
-                    tone: "blue",
-                  },
-                  {
-                    label: "Providers",
-                    value: new Set(records.map((item) => item.provider)).size,
-                    detail: "Unique services",
-                    tone: "green",
-                  },
-                  {
-                    label: "Linked resources",
-                    value: [
-                      ...data.domain,
-                      ...data.hosting,
-                      ...data.email,
-                      ...data.subscription,
-                    ].filter((item) => item.accountId).length,
-                    detail: "Across your accounts",
-                    tone: "amber",
-                  },
-                  {
-                    label: "Connection status",
-                    value: `${records.filter((item) => item.connection === "API").length} API`,
-                    detail: "Live provider integrations",
-                    tone: "blue",
-                  },
-                ];
+  const summary = getResourceSummary(
+    kind,
+    records,
+    data,
+    today,
+    renewalThreshold,
+    settings.currency,
+  );
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <div className="mb-2 flex items-center gap-2">
-            <h1 className="text-[25px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-              {meta.title}
-            </h1>
-          </div>
-          <p className="max-w-2xl text-sm text-slate-500">{meta.description}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {kind === "api" && syncableApis.length > 0 && (
-            <Button
-              variant="outline"
-              onClick={syncAllApis}
-              disabled={syncingAllApis}
-            >
-              <RefreshCw
-                className={`size-4 ${syncingAllApis ? "animate-spin" : ""}`}
-              />
-              Sync All Usage
-            </Button>
-          )}
-          {kind === "domain" && syncableAccounts.length > 0 && (
-            <Button
-              variant="outline"
-              onClick={syncAllAccounts}
-              disabled={syncingAllAccounts}
-            >
-              <RefreshCw
-                className={`size-4 ${syncingAllAccounts ? "animate-spin" : ""}`}
-              />
-              Sync Now
-            </Button>
-          )}
-          {isCsvResourceKind(kind) && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 px-3"
-                onClick={() => exportRecordsToCsv(kind, records)}
-              >
-                <Download className="size-3.5" />
-                Export CSV
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 px-3"
-                onClick={() => setCsvImportOpen(true)}
-              >
-                <Upload className="size-3.5" />
-                Import CSV
-              </Button>
-            </>
-          )}
-          <Button onClick={openCreate}>
-            <Plus className="size-4" />
-            {kind === "account"
-              ? "Add Account"
-              : kind === "domain"
-                ? "Add Domain"
-                : kind === "hosting"
-                  ? "Add Hosting"
-                  : kind === "email"
-                    ? "Add Email Account"
-                    : kind === "subscription"
-                      ? "Add Subscription"
-                      : "Add Configuration"}
-          </Button>
-        </div>
-      </div>
+      <ResourceToolbar
+        kind={kind}
+        syncableAccounts={syncableAccounts.length > 0}
+        syncingAllAccounts={syncingAllAccounts}
+        syncableApis={syncableApis.length > 0}
+        syncingAllApis={syncingAllApis}
+        onSyncAccounts={() => void syncAllAccounts()}
+        onSyncApis={() => void syncAllApis()}
+        onExport={() => {
+          if (isCsvResourceKind(kind)) exportRecordsToCsv(kind, records);
+        }}
+        onImport={() => setCsvImportOpen(true)}
+        onCreate={openCreate}
+      />
       {loadErrors[kind] && (
         <Card className="border-amber-200 bg-amber-50/60 shadow-none">
           <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -1670,28 +812,7 @@ export function ResourceManager({
           </CardContent>
         </Card>
       )}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {summary.map((item) => (
-          <Card key={item.label} className="shadow-none">
-            <CardContent className="p-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="text-xs font-medium text-slate-500">
-                    {item.label}
-                  </p>
-                  <p className="mt-2 text-[22px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-                    {item.value}
-                  </p>
-                </div>
-                <span
-                  className={`mt-0.5 size-2 rounded-full ${item.tone === "green" ? "bg-emerald-500" : item.tone === "amber" ? "bg-amber-500" : item.tone === "red" ? "bg-red-500" : "bg-blue-500"}`}
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-slate-400">{item.detail}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <ResourceSummary items={summary} />
       <Card className="overflow-hidden shadow-none">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -1962,161 +1083,24 @@ export function ResourceManager({
             })}
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {columns.map((column) => (
-                  <TableHead
-                    key={column.key}
-                    className={nowrapColumnKeys.has(column.key) ? "whitespace-nowrap" : ""}
-                  >
-                    {column.label}
-                  </TableHead>
-                ))}
-                <TableHead className="w-64 whitespace-nowrap text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filtered.map((record) => (
-                <TableRow
-                  key={record.id}
-                  className="cursor-pointer"
-                  onClick={() => setSelected(record)}
-                >
-                  {columns.map((column) => (
-                    <TableCell
-                      key={column.key}
-                      className={
-                        [
-                          column.key === "name" ||
-                          column.key === "address" ||
-                          column.key === "project"
-                            ? "font-medium text-slate-900 dark:text-slate-50"
-                            : "",
-                          nowrapColumnKeys.has(column.key) ? "whitespace-nowrap" : "",
-                        ].join(" ")
-                      }
-                    >
-                      {column.render
-                        ? column.render(record)
-                        : String(record[column.key] ?? "—")}
-                    </TableCell>
-                  ))}
-                  <TableCell
-                    className="whitespace-nowrap"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                      {["domain", "hosting", "email", "subscription"].includes(
-                        kind,
-                      ) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 px-2.5 text-xs"
-                          onClick={() => setRenewalTarget(record)}
-                        >
-                          <Check className="size-3.5" />
-                          Renew
-                        </Button>
-                      )}
-                      {kind === "domain" && (
-                        <div className="inline-flex items-center gap-1.5">
-                          {domainHealth[String(record.id)] && (
-                            <Badge
-                              tone={
-                                domainHealth[String(record.id)].dnsResolved &&
-                                domainHealth[String(record.id)].sslValid
-                                  ? "success"
-                                  : "warning"
-                              }
-                            >
-                              {domainHealth[String(record.id)].dnsResolved &&
-                              domainHealth[String(record.id)].sslValid
-                                ? "DNS · SSL OK"
-                                : "No SSL"}
-                            </Badge>
-                          )}
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8 p-0"
-                            title="Check DNS & SSL health"
-                            aria-label="Check DNS and SSL health"
-                            disabled={checkingDomainIds.has(String(record.id))}
-                            onClick={() => void checkDomainHealth(record)}
-                          >
-                            <Globe2
-                              className={`size-3.5 ${checkingDomainIds.has(String(record.id)) ? "animate-pulse" : ""}`}
-                            />
-                          </Button>
-                        </div>
-                      )}
-                      {kind === "api" && canSyncApi(record) && (
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-0"
-                          title="Sync usage"
-                          aria-label="Sync usage"
-                          disabled={syncingApiIds.has(String(record.id))}
-                          onClick={() => void syncApi(record)}
-                        >
-                          <RefreshCw
-                            className={`size-3.5 ${syncingApiIds.has(String(record.id)) ? "animate-spin" : ""}`}
-                          />
-                        </Button>
-                      )}
-                      {kind === "account" && canSyncAccount(record) && (
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 p-0"
-                          title="Sync account"
-                          aria-label="Sync account"
-                          disabled={syncingAccountIds.has(String(record.id))}
-                          onClick={() => void syncAccount(record)}
-                        >
-                          <RefreshCw
-                            className={`size-3.5 ${syncingAccountIds.has(String(record.id)) ? "animate-spin" : ""}`}
-                          />
-                        </Button>
-                      )}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 p-0"
-                            aria-label="Record actions"
-                          >
-                            <MoreHorizontal className="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent>
-                          <DropdownMenuItem onSelect={() => setSelected(record)}>
-                            <Eye className="mr-2 size-3.5" />
-                            View details
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => openEdit(record)}>
-                            <Pencil className="mr-2 size-3.5" />
-                            Edit
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-red-600 focus:text-red-700"
-                            onSelect={() => setDeleting(record)}
-                          >
-                            <Trash2 className="mr-2 size-3.5" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <ResourceTable
+            columns={columns}
+            records={filtered}
+            kind={kind}
+            domainHealth={domainHealth}
+            checkingDomainIds={checkingDomainIds}
+            syncingApiIds={syncingApiIds}
+            syncingAccountIds={syncingAccountIds}
+            canSyncApi={canSyncApi}
+            canSyncAccount={canSyncAccount}
+            onSelect={setSelected}
+            onEdit={openEdit}
+            onDelete={setDeleting}
+            onRenew={setRenewalTarget}
+            onCheckDomain={(domain) => void checkDomainHealth(domain)}
+            onSyncApi={(configuration) => void syncApi(configuration)}
+            onSyncAccount={(account) => void syncAccount(account)}
+          />
         )}
       </Card>
       {kind === "api" && records.length > 0 && (
@@ -2184,43 +1168,16 @@ export function ResourceManager({
         </Card>
       )}
 
-      <Dialog
+      <ResourceFormModal
+        kind={kind}
+        entity={editing}
         open={formOpen}
-        onOpenChange={(open: boolean) => {
+        onSave={save}
+        onOpenChange={(open) => {
           setFormOpen(open);
           if (!open) setEditing(undefined);
         }}
-      >
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {kind === "domain"
-                ? editing
-                  ? "Edit Domain"
-                  : "Add Domain"
-                : editing
-                  ? `Edit ${meta.singular.toLowerCase()}`
-                  : `Add ${meta.singular.toLowerCase()}`}
-            </DialogTitle>
-            <DialogDescription>
-              {kind === "domain"
-                ? "Track registration, renewal, and registrar details."
-                : kind === "account"
-                  ? "Connect Cloudflare or GoDaddy with encrypted API credentials, or keep manual tracking."
-                  : kind === "api"
-                    ? "Connect an API key for live usage sync or track monthly spend manually."
-                    : "This record is saved to your private workspace and does not connect to the external provider."}
-            </DialogDescription>
-          </DialogHeader>
-          <EntityForm
-            key={`${kind}-${editing?.id ?? "new"}`}
-            kind={kind}
-            entity={editing}
-            onClose={() => setFormOpen(false)}
-            onSave={save}
-          />
-        </DialogContent>
-      </Dialog>
+      />
       {isCsvResourceKind(kind) && (
         <CsvImportModal
           resourceType={kind}
@@ -2275,9 +1232,24 @@ export function ResourceManager({
           </DialogHeader>
           {selected &&
             (kind === "account" ? (
-              <AccountDetails account={selected} />
+              <ResourceAccountDetails
+                account={selected}
+                data={data}
+                dateFormat={settings.dateFormat}
+                today={today}
+                threshold={renewalThreshold}
+                syncing={syncingAccountIds.has(String(selected.id))}
+                canSync={canSyncAccount(selected)}
+                statusTone={statusTone}
+                onSync={() => void syncAccount(selected)}
+              />
             ) : (
-              <RecordDetails kind={kind} entity={selected} />
+              <ResourceRecordDetails
+                kind={kind}
+                entity={selected}
+                data={data}
+                dateFormat={settings.dateFormat}
+              />
             ))}
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <Button
@@ -2334,208 +1306,4 @@ export function ResourceManager({
     </div>
   );
 
-  function AccountDetails({ account }: { account: Entity }) {
-    const resources = {
-      domains: data.domain.filter((item) => item.accountId === account.id),
-      hosting: data.hosting.filter((item) => item.accountId === account.id),
-      emails: data.email.filter((item) => item.accountId === account.id),
-      subscriptions: data.subscription.filter(
-        (item) => item.accountId === account.id,
-      ),
-    };
-    const resourceTab = (title: string, items: Entity[]) => (
-      <div className="space-y-2">
-        {items.length ? (
-          items.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between rounded-md border border-slate-100 px-3 py-2.5"
-            >
-              <div>
-                <p className="text-sm font-medium text-slate-800">
-                  {String(item.name ?? item.address)}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {String(
-                    item.provider ?? item.registrar ?? item.type ?? title,
-                  )}
-                </p>
-              </div>
-              <Badge tone={statusTone(String(item.status ?? "Active"))}>
-                {String(
-                  item.status ??
-                    (item.renewalDate
-                      ? domainStatus(item, today, renewalThreshold)
-                      : "Active"),
-                )}
-              </Badge>
-            </div>
-          ))
-        ) : (
-          <div className="py-8 text-center text-xs text-slate-500">
-            No {title.toLowerCase()} linked to this account.
-          </div>
-        )}
-      </div>
-    );
-    return (
-      <Tabs defaultValue="overview">
-        <TabsList className="h-auto w-full justify-start overflow-x-auto bg-transparent p-0">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="domains">
-            Domains{" "}
-            <span className="ml-1.5 text-[10px] text-slate-400">
-              {resources.domains.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="hosting">
-            Hosting{" "}
-            <span className="ml-1.5 text-[10px] text-slate-400">
-              {resources.hosting.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="emails">
-            Email{" "}
-            <span className="ml-1.5 text-[10px] text-slate-400">
-              {resources.emails.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="subscriptions">
-            Subscriptions{" "}
-            <span className="ml-1.5 text-[10px] text-slate-400">
-              {resources.subscriptions.length}
-            </span>
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {[
-              ["Account name", account.name],
-              ["Login email", account.email],
-              ["Provider", account.provider],
-              ["Category", account.category],
-              ["Connection type", account.connection ?? "Manual"],
-              [
-                "Credentials",
-                account.hasCredentials ? "Configured" : "Not configured",
-              ],
-              [
-                "Last synced",
-                account.lastSyncedAt
-                  ? formatDate(
-                      String(account.lastSyncedAt).slice(0, 10),
-                      settings.dateFormat,
-                    )
-                  : "Never",
-              ],
-              ["Sync status", account.syncStatus ?? "manual"],
-              ["Notes", account.notes || "—"],
-            ].map(([label, value]) => (
-              <div key={String(label)} className="rounded-md bg-slate-50 p-3">
-                <p className="text-[11px] text-slate-500">{label}</p>
-                <p className="mt-1 break-words text-sm font-medium text-slate-800">
-                  {String(value)}
-                </p>
-              </div>
-            ))}
-          </div>
-          {canSyncAccount(account) && (
-            <div className="mt-4 flex justify-end">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={syncingAccountIds.has(String(account.id))}
-                onClick={() => void syncAccount(account)}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${syncingAccountIds.has(String(account.id)) ? "animate-spin" : ""}`}
-                />
-                Sync Now
-              </Button>
-            </div>
-          )}
-        </TabsContent>
-        <TabsContent value="domains">
-          {resourceTab("Domains", resources.domains)}
-        </TabsContent>
-        <TabsContent value="hosting">
-          {resourceTab("Hosting", resources.hosting)}
-        </TabsContent>
-        <TabsContent value="emails">
-          {resourceTab("Email accounts", resources.emails)}
-        </TabsContent>
-        <TabsContent value="subscriptions">
-          {resourceTab("Subscriptions", resources.subscriptions)}
-        </TabsContent>
-      </Tabs>
-    );
-  }
-
-  function RecordDetails({
-    kind: recordKind,
-    entity,
-  }: {
-    kind: EntityKind;
-    entity: Entity;
-  }) {
-    const fields = getFields(recordKind, data).filter(
-      (field) => field.key !== "notes" || entity.notes,
-    );
-    const related =
-      recordKind === "domain"
-        ? [
-            ...data.hosting
-              .filter((item) => item.domainId === entity.id)
-              .map((item) => `Hosting · ${String(item.name)}`),
-            ...data.email
-              .filter((item) => item.domainId === entity.id)
-              .map((item) => `Email · ${String(item.address)}`),
-          ]
-        : [];
-    return (
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {fields.map((field) => (
-            <div key={field.key} className="rounded-md bg-slate-50 p-3">
-              <p className="text-[11px] text-slate-500">{field.label}</p>
-              <p className="mt-1 break-words text-sm font-medium text-slate-800">
-                {field.key === "renewalDate" ||
-                field.key === "registeredOn" ||
-                field.key === "activity"
-                  ? formatDate(
-                      String(entity[field.key] ?? ""),
-                      settings.dateFormat,
-                    )
-                  : valueLabel(field, entity[field.key], data)}
-              </p>
-            </div>
-          ))}
-        </div>
-        {related.length > 0 && (
-          <div>
-            <p className="mb-2 text-xs font-medium text-slate-700">
-              Associated services
-            </p>
-            <div className="space-y-1.5">
-              {related.map((item) => (
-                <div
-                  key={item}
-                  className="flex items-center gap-2 rounded-md border border-slate-100 px-3 py-2 text-xs text-slate-600"
-                >
-                  <ExternalLink className="size-3.5 text-slate-400" />
-                  {item}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-        {recordKind === "api" && (
-          <p className="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-800">
-            Usage and costs update through live provider sync when API
-            credentials are configured.
-          </p>
-        )}
-      </div>
-    );
-  }
 }
