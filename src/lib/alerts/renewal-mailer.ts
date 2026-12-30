@@ -86,10 +86,11 @@ function daysUntil(date: string, today: string) {
   );
 }
 
-function wasAlertedRecently(value: string | null | undefined, cutoff: number) {
+function wasAlertedToday(value: string | null | undefined, today: string) {
   if (!value) return false;
   const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) && timestamp > cutoff;
+  return Number.isFinite(timestamp) &&
+    new Date(timestamp).toISOString().slice(0, 10) === today;
 }
 
 function escapeHtml(value: string) {
@@ -234,12 +235,11 @@ export async function sendRenewalAlerts(
   const settingsByOwner = new Map(
     settings.map((setting) => [setting.owner_id, setting]),
   );
-  const recentAlertCutoff = Date.now() - 7 * 86_400_000;
   const candidatesByOwner = new Map<string, RenewalItem[]>();
 
   for (const { row, table, renewalDate, provider, cost } of rows) {
     const setting = settingsByOwner.get(row.owner_id);
-    if (!setting || !renewalDate || wasAlertedRecently(row.last_alert_sent_at, recentAlertCutoff))
+    if (!setting || !renewalDate || wasAlertedToday(row.last_alert_sent_at, todayIso))
       continue;
     const remaining = daysUntil(renewalDate, todayIso);
     if (remaining < 0 || remaining > (Number(setting.warning_threshold) || 30))

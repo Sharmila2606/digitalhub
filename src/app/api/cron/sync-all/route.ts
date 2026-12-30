@@ -1,10 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { decryptProviderCredential } from "@/lib/provider-credentials";
 import { apiConfigurationStatuses } from "@/lib/resource-db";
-import {
-  sendRenewalAlerts,
-  type RenewalMailResult,
-} from "@/lib/alerts/renewal-mailer";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -185,38 +181,10 @@ export async function GET(request: Request) {
     }
   }
 
-  let renewalAlerts: RenewalMailResult;
-  try {
-    renewalAlerts = await sendRenewalAlerts(supabase);
-  } catch (error: unknown) {
-    let message: string;
-    if (error instanceof Error) {
-      message = error.message;
-    } else {
-      try {
-        message = JSON.stringify(error) ?? `Thrown value of type ${typeof error}`;
-      } catch {
-        message = `Unserializable thrown value of type ${typeof error}`;
-      }
-    }
-    console.error(`Renewal alert run failed: ${message}`);
-    renewalAlerts = {
-      configured: Boolean(
-        process.env.RESEND_API_KEY && process.env.ALERT_FROM_EMAIL,
-      ),
-      emailsSent: 0,
-      recordsAlerted: 0,
-      failedUsers: 1,
-      skippedUsers: 0,
-      errors: [message],
-    };
-  }
-
   return Response.json({
     accountSynced,
     accountErrors,
     apiSynced,
     apiErrors,
-    renewalAlerts,
   });
 }
