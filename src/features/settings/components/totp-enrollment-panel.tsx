@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
 import { toast } from "sonner";
 import { Button, Input, Label } from "@/components/ui/primitives";
 import { getSupabaseBrowserClient } from "@/lib/supabase/browser";
@@ -23,22 +22,55 @@ export function TotpEnrollmentPanel({
 
   const startEnrollment = async () => {
     setBusy(true);
-    const { data, error } = await supabase.auth.mfa.enroll({
-      factorType: "totp",
-      friendlyName: "DigitalHub",
-    });
-    setBusy(false);
-    if (error) {
-      toast.error("Could not start 2FA enrollment", {
-        description: error.message,
+    try {
+      const { data: existingFactors, error: listError } =
+        await supabase.auth.mfa.listFactors();
+      if (listError) {
+        toast.error("Could not check existing authentication factors", {
+          description: listError.message,
+        });
+        return;
+      }
+
+      const unverifiedFactors = (existingFactors?.all ?? []).filter(
+        (factor) =>
+          factor.factor_type === "totp" && factor.status === "unverified",
+      );
+      for (const factor of unverifiedFactors) {
+        const { error: cleanupError } = await supabase.auth.mfa.unenroll({
+          factorId: factor.id,
+        });
+        if (cleanupError) {
+          toast.error("Could not remove an incomplete 2FA setup", {
+            description: cleanupError.message,
+          });
+          return;
+        }
+      }
+
+      const { data, error } = await supabase.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "DigitalHub",
       });
-      return;
+      if (error) {
+        toast.error("Could not start 2FA enrollment", {
+          description: error.message,
+        });
+        return;
+      }
+      setEnrollment({
+        id: data.id,
+        qrCode: data.totp.qr_code,
+        secret: data.totp.secret,
+      });
+    } catch (error: unknown) {
+      toast.error("Could not start 2FA enrollment", {
+        description:
+          error instanceof Error ? error.message : "Please try again.",
+      });
+    } finally {
+      setBusy(false);
     }
-    setEnrollment({
-      id: data.id,
-      qrCode: data.totp.qr_code,
-      secret: data.totp.secret,
-    });
   };
 
   const verifyEnrollment = async () => {
@@ -89,12 +121,10 @@ export function TotpEnrollmentPanel({
       <AuthenticatorSetupGuide />
       <div className="grid gap-5 sm:grid-cols-[180px_1fr]">
         <div className="rounded-md border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-          <Image
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
             src={enrollment.qrCode}
             alt="2FA Authenticator QR Code"
-            width={160}
-            height={160}
-            unoptimized
             className="h-40 w-40 rounded bg-white p-1"
           />
         </div>
